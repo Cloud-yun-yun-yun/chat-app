@@ -23,5 +23,7 @@ public class GroupInfo {
 
     private Long groupOwner;
 
+    private String inviteCode;
+
     private LocalDateTime createTime;
 }

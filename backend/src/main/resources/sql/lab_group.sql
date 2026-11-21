@@ -2,6 +2,7 @@ CREATE TABLE group_info (
     id BIGSERIAL PRIMARY KEY,
     group_name VARCHAR(100) NOT NULL,
     group_owner BIGINT NOT NULL,
+    invite_code VARCHAR(8) NOT NULL UNIQUE,
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
