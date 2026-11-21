@@ -1,8 +1,8 @@
 spring:
   datasource:
-    url: jdbc:mysql://mysql:3306/collab?useSSL=false&serverTimezone=UTC
-    username: ${MYSQL_USER:root}
-    password: ${MYSQL_PASSWORD}
+    url: jdbc:postgresql://postgres:5432/collab
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD}
   data:
     redis:
       host: redis
