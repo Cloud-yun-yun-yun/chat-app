@@ -17,3 +17,9 @@ mybatis-plus:
   global-config:
     db-config:
       id-type: auto
+
+logging:
+  level:
+    root: info
+    org.mybatis: warn
+    org.mybatis.spring: warn
