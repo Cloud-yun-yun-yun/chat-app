@@ -5,8 +5,12 @@ import com.yun.collab.common.result.Result;
 import com.yun.collab.modules.group.model.GroupInfoDTO;
 import com.yun.collab.modules.group.model.GroupInfoVO;
 import com.yun.collab.modules.group.model.GroupJoinDTO;
-import com.yun.collab.modules.group.service.GroupService;
+import com.yun.collab.modules.group.model.GroupMessage;
+import com.yun.collab.modules.group.service.GroupInfoService;
+import com.yun.collab.modules.group.service.GroupMessageService;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,7 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class GroupController {
 
-    private final GroupService groupService;
+    private final GroupInfoService groupService;
+    private final GroupMessageService groupMessageService;
 
     @PostMapping("/create")
     public Result<GroupInfoVO> createGroup(@RequestBody GroupInfoDTO dto) {
@@ -38,5 +43,15 @@ public class GroupController {
     @PostMapping("/delete/{groupId}")
     public Result<String> deleteGroup(@PathVariable Long groupId) {
         return Result.success(groupService.deleteGroup(groupId));
+    }
+
+    @GetMapping("/my")
+    public Result<List<GroupInfoVO>> myGroups() {
+        return Result.success(groupService.listMyGroups());
+    }
+
+    @GetMapping("/{groupId}/messages")
+    public Result<List<GroupMessage>> groupMessages(@PathVariable Long groupId) {
+        return Result.success(groupMessageService.history(groupId));
     }
 }

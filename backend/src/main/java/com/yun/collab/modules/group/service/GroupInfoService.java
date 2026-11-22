@@ -11,10 +11,15 @@ import com.yun.collab.modules.group.dao.GroupMessageMapper;
 import com.yun.collab.modules.group.model.GroupInfo;
 import com.yun.collab.modules.group.model.GroupInfoDTO;
 import com.yun.collab.modules.group.model.GroupInfoVO;
+import com.yun.collab.modules.group.model.GroupJoinDTO;
 import com.yun.collab.modules.group.model.GroupMember;
 import com.yun.collab.modules.group.model.GroupMessage;
 import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,7 +28,7 @@ import org.springframework.util.StringUtils;
 
 @Service
 @RequiredArgsConstructor
-public class GroupService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
+public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
 
     private final GroupMemberMapper groupMemberMapper;
 
@@ -57,10 +62,51 @@ public class GroupService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
                 .build());
 
         return GroupInfoVO.builder()
+                .id(info.getId())
                 .groupName(groupName)
                 .groupOwner(ownerId)
                 .inviteCode(inviteCode)
+                .createTime(info.getCreateTime())
                 .build();
+    }
+
+    public List<GroupInfoVO> listMyGroups() {
+        Long userId = BaseContext.getCurrentId();
+
+        List<Long> groupIds = groupMemberMapper.selectList(new LambdaQueryWrapper<GroupMember>()
+                        .eq(GroupMember::getUserId, userId))
+                .stream()
+                .map(GroupMember::getGroupId)
+                .toList();
+        if (groupIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<GroupInfo> groups = list(new LambdaQueryWrapper<GroupInfo>()
+                .in(GroupInfo::getId, groupIds));
+
+        Map<Long, GroupMessage> latestByGroup = groupMessageMapper.selectList(new LambdaQueryWrapper<GroupMessage>()
+                        .in(GroupMessage::getGroupId, groupIds)
+                        .orderByDesc(GroupMessage::getCreateTime))
+                .stream()
+                .collect(Collectors.toMap(GroupMessage::getGroupId, m -> m, (m1, m2) -> m1));
+
+        return groups.stream()
+                .map(group -> {
+                    GroupMessage latest = latestByGroup.get(group.getId());
+                    return GroupInfoVO.builder()
+                            .id(group.getId())
+                            .groupName(group.getGroupName())
+                            .groupOwner(group.getGroupOwner())
+                            .inviteCode(group.getInviteCode())
+                            .createTime(group.getCreateTime())
+                            .lastMessage(latest == null ? null : latest.getContent())
+                            .lastMessageTime(latest == null ? null : latest.getCreateTime())
+                            .build();
+                })
+                .sorted(Comparator.comparing(GroupInfoVO::lastMessageTime,
+                        Comparator.nullsFirst(Comparator.reverseOrder())))
+                .toList();
     }
 
     @Transactional
