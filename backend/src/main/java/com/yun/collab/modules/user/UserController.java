@@ -6,7 +6,10 @@ import com.yun.collab.modules.user.model.SmsCodeDTO;
 import com.yun.collab.modules.user.model.SmsLoginDTO;
 import com.yun.collab.modules.user.model.UpdateUserDTO;
 import com.yun.collab.modules.user.model.User;
+import com.yun.collab.modules.user.model.UserBriefVO;
 import com.yun.collab.modules.user.service.UserService;
+import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +43,11 @@ public class UserController {
     @GetMapping("/msg")
     public Result<User> getCurrentUser() {
         return Result.success(userService.getCurrentUser());
+    }
+
+    @PostMapping("/user/briefs")
+    public Result<Map<Long, UserBriefVO>> userBriefs(@RequestBody List<Long> userIds) {
+        return Result.success(userService.listBriefByUserIds(userIds));
     }
 
     @PostMapping("/msg/update")

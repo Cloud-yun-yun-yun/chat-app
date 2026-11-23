@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { onShow, onUnload } from '@dcloudio/uni-app'
 import { sendSmsCode, smsLogin, logout, getCurrentUser, updateCurrentUser} from '../../api/bussiness.js'
+import { disconnect } from '../../utils/ws.js'
 
 const phone = ref('')
 const code = ref('')
@@ -115,6 +116,7 @@ const clickLogout = async () => {
               // 网络异常也允许本地退出
             }
             uni.removeStorageSync('token')
+            disconnect() // 断开 WebSocket，清空旧会话的订阅
             userInfo.value = ''
             uni.showToast({ title: '已退出登录', icon: 'none' })
           }

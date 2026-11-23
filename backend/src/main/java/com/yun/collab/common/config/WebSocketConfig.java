@@ -17,10 +17,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
+        // 原生 WebSocket + STOMP 端点，供前端 uni.connectSocket 直连，如：
+        // ws://host:port/chat?token=xxx
         registry.addEndpoint("/chat")
                 .setAllowedOriginPatterns("*")
-                .addInterceptors(wsAuthHandshakeInterceptor)
-                .withSockJS();
+                .addInterceptors(wsAuthHandshakeInterceptor);
     }
 
     @Override

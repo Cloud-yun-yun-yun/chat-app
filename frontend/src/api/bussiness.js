@@ -18,6 +18,10 @@ export const logout = (token) =>
 export const getCurrentUser = () =>
   request({ url: '/api/msg' })
 
+// 批量查询用户简要信息（昵称/头像），用于聊天页渲染消息气泡
+export const getUserBriefs = (userIds) =>
+  request({ url: '/api/user/briefs', method: 'POST', data: userIds })
+
 // 更新当前用户信息：{ avatar, nickname, password } 至少一项
 export const updateCurrentUser = (data) =>
   request({ url: '/api/msg/update', method: 'POST', data })

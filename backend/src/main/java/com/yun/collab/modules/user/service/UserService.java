@@ -9,11 +9,15 @@ import com.yun.collab.modules.user.model.SmsCodeDTO;
 import com.yun.collab.modules.user.model.SmsLoginDTO;
 import com.yun.collab.modules.user.model.UpdateUserDTO;
 import com.yun.collab.modules.user.model.User;
+import com.yun.collab.modules.user.model.UserBriefVO;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
@@ -126,5 +130,23 @@ public class UserService extends ServiceImpl<UserMapper, User> {
             stringRedisTemplate.delete(TOKEN_PREFIX + token);
         }
         BaseContext.removeCurrentId();
+    }
+
+    /**
+     * 按 id 批量查询用户简要信息（昵称/头像），供聊天页渲染消息气泡时一次性拉取
+     */
+    public Map<Long, UserBriefVO> listBriefByUserIds(List<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        return listByIds(userIds).stream()
+                .collect(Collectors.toMap(
+                        User::getId,
+                        u -> UserBriefVO.builder()
+                                .id(u.getId())
+                                .nickname(u.getNickname())
+                                .avatar(u.getAvatar())
+                                .build(),
+                        (a, b) -> a));
     }
 }
