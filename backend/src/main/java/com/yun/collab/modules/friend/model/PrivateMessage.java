@@ -1,4 +1,4 @@
-package com.yun.collab.modules.group.model;
+package com.yun.collab.modules.friend.model;
 
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;

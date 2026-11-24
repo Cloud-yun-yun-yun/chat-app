@@ -1,12 +1,13 @@
-package com.yun.collab.modules.group;
+package com.yun.collab.modules.WebSocketChat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yun.collab.common.hadndler.BusinessException;
+import com.yun.collab.modules.WebSocketChat.model.ChatType;
+import com.yun.collab.modules.WebSocketChat.model.WsMessage;
+import com.yun.collab.modules.friend.model.PrivateMessage;
+import com.yun.collab.modules.friend.service.PrivateMessageService;
 import com.yun.collab.modules.group.model.GroupMessage;
-import com.yun.collab.modules.group.model.PrivateMessage;
-import com.yun.collab.modules.group.model.WsMessage;
 import com.yun.collab.modules.group.service.GroupMessageService;
-import com.yun.collab.modules.group.service.PrivateMessageService;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +21,10 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 @Component
 @Slf4j
 @RequiredArgsConstructor
-public class GroupChatHandler extends TextWebSocketHandler {
+public class ChatHandler extends TextWebSocketHandler {
+
+    /** 消息信封类型：聊天消息 */
+    public static final String MSG_TYPE_CHAT = "CHAT";
 
     // 在线连接表：userId -> session（一个用户只保留一条最新连接）
     private static final ConcurrentHashMap<Long, WebSocketSession> SESSIONS = new ConcurrentHashMap<>();
@@ -63,16 +67,19 @@ public class GroupChatHandler extends TextWebSocketHandler {
         }
 
         try {
-            if (!"CHAT".equals(req.type())) {
+            if (!MSG_TYPE_CHAT.equals(req.type())) {
                 sendError(session, "不支持的消息类型: " + req.type());
                 return;
             }
-            if ("GROUP".equals(req.chatType())) {
-                handleGroupChat(userId, req);
-            } else if ("USER".equals(req.chatType())) {
-                handlePrivateChat(userId, req);
-            } else {
+            ChatType chatType = ChatType.from(req.chatType());
+            if (chatType == null) {
                 sendError(session, "不支持的会话类型: " + req.chatType());
+                return;
+            }
+            switch (chatType) {
+                case GROUP -> handleGroupChat(userId, req);
+                case USER -> handlePrivateChat(userId, req);
+                case NOTICE -> sendError(session, "通知由服务端推送，无需客户端发送");
             }
         } catch (BusinessException e) {
             sendError(session, e.getMessage());
@@ -89,8 +96,8 @@ public class GroupChatHandler extends TextWebSocketHandler {
         GroupMessage saved = groupMessageService.saveGroupMessage(userId, req.groupId(), req.content());
 
         WsMessage push = WsMessage.builder()
-                .type("CHAT")
-                .chatType("GROUP")
+                .type(MSG_TYPE_CHAT)
+                .chatType(ChatType.GROUP.code())
                 .groupId(saved.getGroupId())
                 .data(saved)
                 .build();
@@ -112,8 +119,8 @@ public class GroupChatHandler extends TextWebSocketHandler {
         PrivateMessage saved = privateMessageService.savePrivateMessage(userId, req.toUserId(), req.content());
 
         WsMessage push = WsMessage.builder()
-                .type("CHAT")
-                .chatType("USER")
+                .type(MSG_TYPE_CHAT)
+                .chatType(ChatType.USER.code())
                 .toUserId(saved.getToUserId())
                 .data(saved)
                 .build();

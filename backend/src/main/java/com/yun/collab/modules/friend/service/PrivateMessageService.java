@@ -1,10 +1,10 @@
-package com.yun.collab.modules.group.service;
+package com.yun.collab.modules.friend.service;
 
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.github.houbb.sensitive.word.core.SensitiveWordHelper;
 import com.yun.collab.common.hadndler.BusinessException;
-import com.yun.collab.modules.group.dao.PrivateMessageMapper;
-import com.yun.collab.modules.group.model.PrivateMessage;
+import com.yun.collab.modules.friend.dao.PrivateMessageMapper;
+import com.yun.collab.modules.friend.model.PrivateMessage;
 import com.yun.collab.modules.user.dao.UserMapper;
 import com.yun.collab.modules.user.model.User;
 import java.time.LocalDateTime;

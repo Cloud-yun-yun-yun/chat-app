@@ -1,4 +1,4 @@
-package com.yun.collab.modules.group.model;
+package com.yun.collab.modules.WebSocketChat.model;
 
 import lombok.Builder;
 

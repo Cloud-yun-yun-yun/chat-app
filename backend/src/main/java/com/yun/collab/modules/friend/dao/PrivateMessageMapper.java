@@ -1,7 +1,7 @@
-package com.yun.collab.modules.group.dao;
+package com.yun.collab.modules.friend.dao;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.yun.collab.modules.group.model.PrivateMessage;
+import com.yun.collab.modules.friend.model.PrivateMessage;
 import org.apache.ibatis.annotations.Mapper;
 
 @Mapper
