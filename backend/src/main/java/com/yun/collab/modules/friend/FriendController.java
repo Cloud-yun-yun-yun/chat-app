@@ -1,0 +1,57 @@
+package com.yun.collab.modules.friend;
+
+import com.yun.collab.common.result.Result;
+import com.yun.collab.modules.friend.model.FriendRequestVO;
+import com.yun.collab.modules.friend.model.FriendSearchVO;
+import com.yun.collab.modules.friend.model.FriendVO;
+import com.yun.collab.modules.friend.model.HandleFriendRequestDTO;
+import com.yun.collab.modules.friend.model.SendFriendRequestDTO;
+import com.yun.collab.modules.friend.service.FriendService;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/friend")
+@RequiredArgsConstructor
+public class FriendController {
+
+    private final FriendService friendService;
+
+    @GetMapping("/list")
+    public Result<List<FriendVO>> listFriends() {
+        return Result.success(friendService.listFriends());
+    }
+
+    @GetMapping("/search")
+    public Result<FriendSearchVO> searchUser(@RequestParam String phone) {
+        return Result.success(friendService.searchUser(phone));
+    }
+
+    @PostMapping("/request")
+    public Result<String> sendRequest(@RequestBody SendFriendRequestDTO dto) {
+        return Result.success(friendService.sendRequest(dto));
+    }
+
+    @GetMapping("/request/list")
+    public Result<List<FriendRequestVO>> listReceivedRequests() {
+        return Result.success(friendService.listReceivedRequests());
+    }
+
+    @PostMapping("/request/handle")
+    public Result<String> handleRequest(@RequestBody HandleFriendRequestDTO dto) {
+        return Result.success(friendService.handleRequest(dto));
+    }
+
+    @DeleteMapping("/{friendId}")
+    public Result<String> removeFriend(@PathVariable Long friendId) {
+        return Result.success(friendService.removeFriend(friendId));
+    }
+}

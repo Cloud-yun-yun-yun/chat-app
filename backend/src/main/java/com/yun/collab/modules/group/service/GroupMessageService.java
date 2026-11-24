@@ -2,6 +2,7 @@ package com.yun.collab.modules.group.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.github.houbb.sensitive.word.core.SensitiveWordHelper;
 import com.yun.collab.common.context.BaseContext;
 import com.yun.collab.common.hadndler.BusinessException;
 import com.yun.collab.modules.group.dao.GroupMemberMapper;
@@ -9,8 +10,13 @@ import com.yun.collab.modules.group.dao.GroupMessageMapper;
 import com.yun.collab.modules.group.model.GroupMember;
 import com.yun.collab.modules.group.model.GroupMessage;
 import com.yun.collab.modules.group.model.GroupMessageDTO;
+import com.yun.collab.modules.user.dao.UserMapper;
+import com.yun.collab.modules.user.model.User;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,13 +28,77 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
 
     private final GroupMemberMapper groupMemberMapper;
 
+    private final UserMapper userMapper;
+
     public List<GroupMessage> history(Long groupId) {
         Long userId = BaseContext.getCurrentId();
         checkMember(groupId, userId);
 
-        return list(new LambdaQueryWrapper<GroupMessage>()
+        List<GroupMessage> messages = list(new LambdaQueryWrapper<GroupMessage>()
                 .eq(GroupMessage::getGroupId, groupId)
                 .orderByAsc(GroupMessage::getCreateTime));
+        fillSenderNames(messages);
+        return messages;
+    }
+
+    /**
+     * 保存一条群聊消息并回填完整记录（含 id/createTime/senderName），供 WebSocket 广播使用。
+     */
+    public GroupMessage saveGroupMessage(Long userId, Long groupId, String content) {
+        checkMember(groupId, userId);
+        if (!StringUtils.hasText(content)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "消息内容不能为空");
+        }
+        if (SensitiveWordHelper.contains(content)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "消息包含违规词汇");
+        }
+
+        GroupMessage message = GroupMessage.builder()
+                .groupId(groupId)
+                .senderId(userId)
+                .senderName(lookupNickname(userId))
+                .content(content)
+                .createTime(LocalDateTime.now())
+                .build();
+        save(message);
+        return message;
+    }
+
+    /**
+     * 查询群内所有成员 id，用于服务端判断"推送给哪些在线用户"。
+     */
+    public List<Long> listMemberIds(Long groupId) {
+        return groupMemberMapper.selectList(new LambdaQueryWrapper<GroupMember>()
+                        .eq(GroupMember::getGroupId, groupId))
+                .stream()
+                .map(GroupMember::getUserId)
+                .toList();
+    }
+
+    /**
+     * 补齐消息昵称快照：存量数据没有 sender_name 时，按 senderId 回查用户表填充。
+     */
+    private void fillSenderNames(List<GroupMessage> messages) {
+        Set<Long> ids = messages.stream()
+                .filter(m -> !StringUtils.hasText(m.getSenderName()))
+                .map(GroupMessage::getSenderId)
+                .collect(Collectors.toSet());
+        if (ids.isEmpty()) {
+            return;
+        }
+        Map<Long, String> nicknameMap = userMapper.selectBatchIds(ids).stream()
+                .collect(Collectors.toMap(User::getId, User::getNickname));
+        messages.forEach(m -> {
+            if (!StringUtils.hasText(m.getSenderName())) {
+                m.setSenderName(nicknameMap.get(m.getSenderId()));
+            }
+        });
+    }
+
+    private String lookupNickname(Long userId) {
+        User user = userMapper.selectById(userId);
+        String nickname = user == null ? null : user.getNickname();
+        return StringUtils.hasText(nickname) ? nickname : "成员";
     }
 
     private void checkMember(Long groupId, Long userId) {

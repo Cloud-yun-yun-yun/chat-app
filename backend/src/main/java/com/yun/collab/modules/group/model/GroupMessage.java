@@ -23,6 +23,8 @@ public class GroupMessage {
 
     private Long senderId;
 
+    private String senderName;
+
     private String content;
 
     private LocalDateTime createTime;

@@ -1,0 +1,32 @@
+CREATE TABLE private_message (
+    id BIGSERIAL PRIMARY KEY,
+    from_user_id BIGINT NOT NULL,
+    from_name VARCHAR(50),
+    to_user_id BIGINT NOT NULL,
+    content TEXT NOT NULL,
+    create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_private_message_pair_time ON private_message (from_user_id, to_user_id, create_time);
+
+-- 好友关系表：单向一条记录，加好友时同时写入正反两条，便于查询"我的好友"
+CREATE TABLE friend (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    friend_id BIGINT NOT NULL,
+    create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, friend_id)
+);
+CREATE INDEX idx_friend_user ON friend (user_id);
+
+-- 好友申请表：status 0=待处理 1=已同意 2=已拒绝
+CREATE TABLE friend_request (
+    id BIGSERIAL PRIMARY KEY,
+    from_user_id BIGINT NOT NULL,
+    from_name VARCHAR(50),
+    to_user_id BIGINT NOT NULL,
+    message VARCHAR(200),
+    status SMALLINT NOT NULL DEFAULT 0,
+    create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    handle_time TIMESTAMP
+);
+CREATE INDEX idx_friend_request_to ON friend_request (to_user_id, status);

@@ -18,7 +18,9 @@ CREATE TABLE group_message (
     id BIGSERIAL PRIMARY KEY,
     group_id BIGINT NOT NULL,
     sender_id BIGINT NOT NULL,
+    sender_name VARCHAR(50),
     content TEXT NOT NULL,
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_group_message_group_time ON group_message (group_id, create_time);
+
