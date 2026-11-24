@@ -8,8 +8,13 @@ import com.yun.collab.modules.friend.model.PrivateMessage;
 import com.yun.collab.modules.friend.service.PrivateMessageService;
 import com.yun.collab.modules.group.model.GroupMessage;
 import com.yun.collab.modules.group.service.GroupMessageService;
+import jakarta.annotation.PostConstruct;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -26,12 +31,38 @@ public class ChatHandler extends TextWebSocketHandler {
     /** 消息信封类型：聊天消息 */
     public static final String MSG_TYPE_CHAT = "CHAT";
 
+    /** 消息信封类型：心跳 Ping */
+    public static final String MSG_TYPE_PING = "PING";
+
+    /** 消息信封类型：心跳 Pong 响应 */
+    public static final String MSG_TYPE_PONG = "PONG";
+
+    /** 心跳契约：超过该时长未收到任何消息，服务端主动切断连接（= 前端 PING 间隔 25s * 3 + 余量） */
+    private static final long IDLE_TIMEOUT_MS = 90_000;
+
+    /** 扫描空闲连接的周期 */
+    private static final long IDLE_SCAN_INTERVAL_MS = 30_000;
+
     // 在线连接表：userId -> session（一个用户只保留一条最新连接）
     private static final ConcurrentHashMap<Long, WebSocketSession> SESSIONS = new ConcurrentHashMap<>();
+
+    // 最近活跃时间表：userId -> 最后收到消息的时间戳
+    private static final ConcurrentHashMap<Long, Long> LAST_ACTIVE = new ConcurrentHashMap<>();
+
+    private static final ScheduledExecutorService IDLE_SCANNER = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "ws-idle-scanner");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final ObjectMapper objectMapper;
     private final GroupMessageService groupMessageService;
     private final PrivateMessageService privateMessageService;
+
+    @PostConstruct
+    public void startIdleScanner() {
+        IDLE_SCANNER.scheduleWithFixedDelay(this::closeIdleSessions, IDLE_SCAN_INTERVAL_MS, IDLE_SCAN_INTERVAL_MS, TimeUnit.MILLISECONDS);
+    }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
@@ -44,6 +75,7 @@ public class ChatHandler extends TextWebSocketHandler {
                 log.warn("关闭旧连接失败, userId={}", userId, e);
             }
         }
+        touch(userId);
         log.info("用户 {} 上线，当前在线 {} 人", userId, SESSIONS.size());
     }
 
@@ -52,6 +84,7 @@ public class ChatHandler extends TextWebSocketHandler {
         Long userId = currentUserId(session);
         // 只移除自己的连接，避免误删同用户的新连接
         SESSIONS.remove(userId, session);
+        LAST_ACTIVE.remove(userId);
         log.info("用户 {} 下线，当前在线 {} 人", userId, SESSIONS.size());
     }
 
@@ -67,6 +100,14 @@ public class ChatHandler extends TextWebSocketHandler {
         }
 
         try {
+            touch(userId);
+
+            // 心跳：响应 PING，刷新活跃时间，不进入业务路由
+            if (MSG_TYPE_PING.equals(req.type())) {
+                sendPong(session);
+                return;
+            }
+
             if (!MSG_TYPE_CHAT.equals(req.type())) {
                 sendError(session, "不支持的消息类型: " + req.type());
                 return;
@@ -138,6 +179,45 @@ public class ChatHandler extends TextWebSocketHandler {
             } catch (Exception e) {
                 log.warn("推送失败, userId={}", userId, e);
             }
+        }
+    }
+
+    /** 刷新用户最近活跃时间 */
+    private void touch(Long userId) {
+        LAST_ACTIVE.put(userId, System.currentTimeMillis());
+    }
+
+    /** 心跳响应：回一个 PONG 信封 */
+    private void sendPong(WebSocketSession session) {
+        if (session == null || !session.isOpen()) {
+            return;
+        }
+        try {
+            WsMessage pong = WsMessage.builder().type(MSG_TYPE_PONG).build();
+            session.sendMessage(new TextMessage(objectMapper.writeValueAsString(pong)));
+        } catch (Exception e) {
+            log.warn("发送 PONG 失败", e);
+        }
+    }
+
+    /** 定时扫描：超过哄约阈值未收到任何消息的连接，后端主动切断 */
+    private void closeIdleSessions() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<Long, Long> entry : LAST_ACTIVE.entrySet()) {
+            Long userId = entry.getKey();
+            if (now - entry.getValue() < IDLE_TIMEOUT_MS) {
+                continue;
+            }
+            WebSocketSession session = SESSIONS.get(userId);
+            if (session != null && session.isOpen()) {
+                try {
+                    session.close(new CloseStatus(1001, "idle timeout"));
+                } catch (Exception e) {
+                    log.warn("关闭空闲连接失败, userId={}", userId, e);
+                }
+            }
+            // afterConnectionClosed 里会清理 SESSIONS/LAST_ACTIVE，这里兜底防漏
+            LAST_ACTIVE.remove(userId, entry.getValue());
         }
     }
 
