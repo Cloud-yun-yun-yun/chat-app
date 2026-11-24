@@ -2,12 +2,9 @@
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { createGroup, joinGroup, getMyGroups } from '../../api/bussiness.js'
-import { connect, subscribeGroup } from '../../utils/ws.js'
 
 const showMenu = ref(false)
 const messageList = ref([])
-// groupId -> 退订函数，全局共享一份订阅（回调可多个，ws 内部按 topic 去重取底）
-const groupSubs = new Map()
 
 const pad = (n) => (n < 10 ? '0' + n : '' + n)
 
@@ -33,30 +30,9 @@ const formatTime = (timeStr) => {
 }
 
 // 订阅所有会话对应的群聊 topic：收到新消息时更新该会话的"最后一条消息 + 时间"并置顶
-// 采用"全量退订再重建"策略：保证退出登录/换账号后能按新会话重新订阅
+// TODO: 重新接入实时通信（原此处通过 ws.js 的 connect/subscribeGroup 按群订阅），收到新消息时刷新并置顶对应会话
 const subscribeGroups = (groups) => {
-  groupSubs.forEach((unsub) => {
-    try {
-      unsub()
-    } catch (e) {}
-  })
-  groupSubs.clear()
-
-  groups.forEach((g) => {
-    const unsub = subscribeGroup(g.id, (msg) => {
-      const target = messageList.value.find((m) => m.id === g.id)
-      if (!target) return
-      target.lastMessage = msg.content
-      target.time = formatTime(msg.createTime)
-      // 有新消息的会话置顶
-      const idx = messageList.value.indexOf(target)
-      if (idx > 0) {
-        messageList.value.splice(idx, 1)
-        messageList.value.unshift(target)
-      }
-    })
-    groupSubs.set(g.id, unsub)
-  })
+  // TODO: 实现按群订阅
 }
 
 // 拉取我的群聊列表：展示 群名 + 最后一条消息 + 时间
@@ -69,8 +45,6 @@ const loadGroups = async () => {
   try {
     const groups = await getMyGroups()
     subscribeGroups(groups || [])
-    // 订阅与连接建立无强先后要求：ws 内部等连接就绪后会自动补订阅
-    connect().catch(() => {})
     messageList.value = (groups || []).map((g) => ({
       id: g.id,
       nickname: g.groupName,

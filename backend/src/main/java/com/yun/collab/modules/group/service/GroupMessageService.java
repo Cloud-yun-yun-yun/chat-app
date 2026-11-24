@@ -13,7 +13,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -21,31 +20,7 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMessage> {
 
-    private final SimpMessagingTemplate messagingTemplate;
-
     private final GroupMemberMapper groupMemberMapper;
-
-    public GroupMessage sendMessage(Long senderId, GroupMessageDTO dto) {
-        if (dto == null || dto.groupId() == null) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "groupId 不能为空");
-        }
-        if (!StringUtils.hasText(dto.content())) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "消息内容不能为空");
-        }
-
-        checkMember(dto.groupId(), senderId);
-
-        GroupMessage message = GroupMessage.builder()
-                .groupId(dto.groupId())
-                .senderId(senderId)
-                .content(dto.content())
-                .createTime(LocalDateTime.now())
-                .build();
-        save(message);
-
-        messagingTemplate.convertAndSend("/topic/group/" + dto.groupId(), message);
-        return message;
-    }
 
     public List<GroupMessage> history(Long groupId) {
         Long userId = BaseContext.getCurrentId();
