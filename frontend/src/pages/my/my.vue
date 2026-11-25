@@ -1,17 +1,12 @@
 <script setup>
 import { ref } from 'vue'
-import { onShow, onUnload } from '@dcloudio/uni-app'
-import { sendSmsCode, smsLogin, logout, getCurrentUser, updateCurrentUser} from '../../api/bussiness.js'
+import { onShow } from '@dcloudio/uni-app'
+import { logout, getCurrentUser, updateCurrentUser } from '../../api/bussiness.js'
+import { disconnect } from '../../utils/ws.js'
 
-const phone = ref('')
-const code = ref('')
-const counting = ref(0)
 const userInfo = ref('')
-const isLogging = ref(false)
-const isSending = ref(false)
 const isUpdate = ref(false)
 const updateForm = ref({ nickname: '', password: '' })
-let timer = null
 
 const getUserInfo = async () => {
   const token = uni.getStorageSync('token')
@@ -27,27 +22,6 @@ const getUserInfo = async () => {
   }
 }
 
-const sendCode = async () => {
-  if (!/^1\d{10}$/.test(phone.value)) {
-    uni.showToast({ title: '手机号格式不正确', icon: 'none' })
-    return
-  }
-  if (isSending.value) return
-  isSending.value = true
-  try {
-    const result = await sendSmsCode(phone.value)
-    // 开发环境后端直接返回验证码，自动填入输入框，方便联调
-    if (result) {
-      code.value = result
-    }
-    uni.showToast({ title: result ? '验证码已自动填入' : '验证码已发送', icon: 'none' })
-    startCountdown()
-  } catch (e) {
-    // 错误提示已由 request 统一处理
-  } finally {
-    isSending.value = false
-  }
-}
 // 点击"修改信息"：打开弹窗，昵称预填当前值
 const update = () => {
   updateForm.value = {
@@ -76,31 +50,6 @@ const submitUpdate = async () => {
     // 错误提示已由 request 统一处理
   }
 }
-const login = async () => {
-  if (!phone.value || !code.value) {
-    uni.showToast({ title: '请输入手机号和验证码', icon: 'none' })
-    return
-  }
-  if (!/^1\d{10}$/.test(phone.value)) {
-    uni.showToast({ title: '手机号格式不正确', icon: 'none' })
-    return
-  }
-  if (isLogging.value) return
-  isLogging.value = true
-  uni.showLoading({ title: '登录中...' })
-  try {
-    const token = await smsLogin(phone.value, code.value)
-    uni.setStorageSync('token', token)
-    await getUserInfo()
-    uni.showToast({ title: '登录成功', icon: 'success' })
-  } catch (e) {
-    // 错误提示已由 request 统一处理
-  } finally {
-    uni.hideLoading()
-    isLogging.value = false
-  }
-}
-
 const clickLogout = async () => {
   uni.showModal(
       {
@@ -115,7 +64,7 @@ const clickLogout = async () => {
               // 网络异常也允许本地退出
             }
             uni.removeStorageSync('token')
-            // TODO: 重新接入实时通信后，在此处断开连接并清空订阅（原 ws.js 的 disconnect）
+            disconnect()
             userInfo.value = ''
             uni.showToast({ title: '已退出登录', icon: 'none' })
           }
@@ -123,26 +72,12 @@ const clickLogout = async () => {
       })
 }
 
-const startCountdown = () => {
-  counting.value = 60
-  timer = setInterval(() => {
-    counting.value--
-    if (counting.value <= 0) {
-      clearInterval(timer)
-      timer = null
-    }
-  }, 1000)
+const goLogin = () => {
+  uni.navigateTo({ url: '/pages/login/login' })
 }
 
 onShow(() => {
   getUserInfo()
-})
-
-onUnload(() => {
-  if (timer) {
-    clearInterval(timer)
-    timer = null
-  }
 })
 </script>
 
@@ -160,33 +95,12 @@ onUnload(() => {
         <button class="logout" @click="clickLogout">退出登录</button>
       </view>
     </view>
-    <view v-else class="center-box login-box">
-      <!-- 增加一个欢迎标题，让页面不那么空 -->
-      <view class="welcome-title">欢迎登录</view>
-      <view class="welcome-subtitle">请输入手机号完成登录或注册</view>
-
-      <view class="form">
-        <uni-easyinput
-            class="custom-input"
-            v-model="phone"
-            type="number"
-            :maxlength="11"
-            placeholder="请输入手机号"
-        />
-        <view class="code-row">
-          <uni-easyinput
-              class="custom-input code-input"
-              v-model="code"
-              type="number"
-              :maxlength="6"
-              placeholder="验证码"
-          />
-          <button class="get-code" size="mini" @click="sendCode" :disabled="counting">
-            {{ counting > 0 ? counting + 's' : '获取验证码' }}
-          </button>
-        </view>
-        <button class="login-btn" type="primary" @click="login">登录 / 注册</button>
+    <view v-else class="center-box empty-box">
+      <view class="empty-avatar">
+        <text class="empty-avatar-text">我</text>
       </view>
+      <text class="empty-tip">请先登录</text>
+      <button class="go-login" type="primary" @click="goLogin">去登录</button>
     </view>
 
     <!-- 修改信息弹窗 -->
@@ -292,33 +206,46 @@ onUnload(() => {
   margin-top:10px;
 }
 
-/* ---- 未登录视图 (登录表单) ---- */
-.login-box {
-  padding: 0 40rpx; /* 两侧留白 */
+/* ---- 未登录视图 (空状态：请先登录) ---- */
+.empty-box {
+  padding-top: 30vh;
 }
 
-.welcome-title {
-  font-size: 48rpx;
+.empty-avatar {
+  width: 160rpx;
+  height: 160rpx;
+  border-radius: 50%;
+  background-color: #e6ebf2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 4rpx solid #ffffff;
+}
+
+.empty-avatar-text {
+  font-size: 64rpx;
+  color: #b0b8c2;
   font-weight: bold;
-  color: #333333;
-  margin-bottom: 12rpx;
-  width: 100%;
-  text-align: center;
 }
 
-.welcome-subtitle {
-  font-size: 28rpx;
+.empty-tip {
+  margin-top: 24rpx;
+  font-size: 30rpx;
   color: #999999;
-  margin-bottom: 60rpx;
-  width: 100%;
-  text-align: center;
 }
 
-.form {
-  width: 100%;
+.go-login {
+  margin-top: 40rpx;
+  height: 88rpx !important;
+  line-height: 88rpx !important;
+  padding: 0 80rpx !important;
+  border-radius: 16rpx !important;
+  font-size: 32rpx !important;
+  background: linear-gradient(90deg, #007aff, #338cff) !important;
+  border: none !important;
 }
 
-/* 美化 uni-easyinput 的输入框 */
+/* 美化 uni-easyinput 的输入框（弹窗内使用） */
 .custom-input {
   margin-bottom: 30rpx;
 }
@@ -335,50 +262,6 @@ onUnload(() => {
 :deep(.uni-easyinput__content-input) {
   height: 100% !important;
   font-size: 32rpx !important;
-}
-
-/* 验证码行 */
-.code-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 50rpx;
-}
-
-.code-input {
-  flex: 1;
-  margin-bottom: 0; /* 消除默认的 margin-bottom */
-  margin-right: 20rpx;
-}
-
-.get-code {
-  height: 96rpx !important; /* 和输入框等高 */
-  line-height: 96rpx !important;
-  padding: 0 30rpx !important;
-  font-size: 28rpx !important;
-  background-color: #ffffff !important;
-  color: #007aff !important;
-  border: 1rpx solid #007aff !important;
-  border-radius: 16rpx !important;
-  margin: 0 !important;
-}
-
-.get-code[disabled] {
-  color: #b0b0b0 !important;
-  border-color: #dcdcdc !important;
-  background-color: #f5f5f5 !important;
-}
-
-/* 登录按钮 */
-.login-btn {
-  height: 96rpx !important;
-  line-height: 96rpx !important;
-  border-radius: 16rpx !important;
-  font-size: 34rpx !important;
-  font-weight: 500;
-  box-shadow: 0 8rpx 20rpx rgba(0, 122, 255, 0.25);
-  background: linear-gradient(90deg, #007aff, #338cff) !important;
-  border: none !important;
 }
 
 /* ---- 修改信息弹窗 ---- */
