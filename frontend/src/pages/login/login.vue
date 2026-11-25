@@ -60,9 +60,10 @@ const login = async () => {
   try {
     const token = await smsLogin(phone.value, code.value)
     uni.setStorageSync('token', token)
-    connect()
+    // 先跳转再建连：即使 connect 失败也不阻塞页面跳转，message 页 onShow 会自动补建
     uni.showToast({ title: '登录成功', icon: 'success' })
     uni.switchTab({ url: '/pages/message/message' })
+    connect()
   } catch (e) {
     // 错误提示已由 request 统一处理
   } finally {

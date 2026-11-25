@@ -2,9 +2,12 @@
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { createGroup, joinGroup, getMyGroups } from '../../api/bussiness.js'
+import { onMessage, connect } from '../../utils/ws.js'
 
 const showMenu = ref(false)
 const messageList = ref([])
+let unsubscribe = null
+let wsSubscribed = false
 
 const pad = (n) => (n < 10 ? '0' + n : '' + n)
 
@@ -29,10 +32,35 @@ const formatTime = (timeStr) => {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
 }
 
-// 订阅所有会话对应的群聊 topic：收到新消息时更新该会话的"最后一条消息 + 时间"并置顶
-// TODO: 重新接入实时通信（原此处通过 ws.js 的 connect/subscribeGroup 按群订阅），收到新消息时刷新并置顶对应会话
-const subscribeGroups = (groups) => {
-  // TODO: 实现按群订阅
+// 收到实时群聊消息：按 groupId 删除旧会话，用最新消息构造新项插入首位（置顶）
+// envelope: { type: 'CHAT', chatType: 'GROUP', groupId, data: GroupMessage }
+const applyNewMessage = async (raw) => {
+  if (!raw || raw.type !== 'CHAT' || raw.chatType !== 'GROUP') return
+  const groupId = raw.groupId
+  const data = raw.data // GroupMessage: id, groupId, senderId, senderName, content, createTime
+  if (groupId == null || !data || data.content == null) return
+
+  const index = messageList.value.findIndex((item) => item.id === groupId)
+  if (index === -1) {
+    // 列表里还没有这个会话（比如刚加入的新群），直接重新拉取一次列表
+    await loadGroups()
+    return
+  }
+  const old = messageList.value[index]
+  messageList.value.splice(index, 1)
+  messageList.value.unshift({
+    id: groupId,
+    nickname: old.nickname,
+    avatar: old.avatar || '',
+    lastMessage: data.content,
+    time: formatTime(data.createTime),
+  })
+}
+
+const bindRealtime = () => {
+  if (wsSubscribed) return
+  wsSubscribed = true
+  unsubscribe = onMessage(applyNewMessage)
 }
 
 // 拉取我的群聊列表：展示 群名 + 最后一条消息 + 时间
@@ -44,7 +72,6 @@ const loadGroups = async () => {
   }
   try {
     const groups = await getMyGroups()
-    subscribeGroups(groups || [])
     messageList.value = (groups || []).map((g) => ({
       id: g.id,
       nickname: g.groupName,
@@ -128,6 +155,9 @@ const handleCreateGroup = () => {
 }
 
 onShow(() => {
+  // 页面每次展示时确保连接存在：本地已有 token 直接进入本页、或在其他页面登录后跳转过来，都会在此补建/复用连接
+  connect()
+  bindRealtime()
   loadGroups()
 })
 </script>

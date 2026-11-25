@@ -82,9 +82,12 @@ public class ChatHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         Long userId = currentUserId(session);
-        // 只移除自己的连接，避免误删同用户的新连接
-        SESSIONS.remove(userId, session);
-        LAST_ACTIVE.remove(userId);
+        // 只移除自己的连接，且仅当确实移除了自己的连接时，才清理活跃时间，
+        // 避免旧连接被新连接顶替关闭时，误删新连接的 LAST_ACTIVE 记录
+        boolean removed = SESSIONS.remove(userId, session);
+        if (removed) {
+            LAST_ACTIVE.remove(userId);
+        }
         log.info("用户 {} 下线，当前在线 {} 人", userId, SESSIONS.size());
     }
 

@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { getGroupMessages, getUserBriefs, getCurrentUser } from '../../api/bussiness.js'
+import {onMessage, send } from "../../utils/ws";
 
 const groupId = ref('')
 const groupName = ref('')
@@ -91,7 +92,14 @@ const loadCurrentUser = async () => {
 
 // 订阅当前群聊实时消息
 const bindRealtime = () => {
-  // TODO: 重新接入实时通信（原此处通过 ws.js 的 connect/subscribeGroup 订阅群聊），收到新消息时刷新消息列表
+  // 订阅当前群聊实时消息，收到新消息时刷新消息列表
+  unsubscribe = onMessage( async (raw) => {
+    if (!raw || raw.data == null) return
+    await fillUsers([raw.data])
+    const msg = toViewItem(raw.data)
+    messages.value.push(msg)
+    scrollToBottom()
+  })
 }
 
 const goBack = () => {
@@ -110,7 +118,13 @@ const handleSend = async () => {
     return
   }
   try {
-    // TODO: 重新接入实时通信（原此处通过 ws.js 的 sendGroupMessage 发送群消息），成功后清空输入框
+    console.log(content)
+    send({
+      type: 'CHAT',
+      chatType: 'GROUP',
+      groupId: Number(groupId.value),
+      content,
+    })
     inputValue.value = ''
   } catch (e) {
     uni.showToast({ title: '发送失败，请稍后重试', icon: 'none' })

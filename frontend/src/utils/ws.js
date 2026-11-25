@@ -1,5 +1,7 @@
 let socketTask = null
 let connected = false
+let connecting = false // 正在建立连接，防止重复发起
+let manualClose = false // 手动断开标记（退出登录后不再自动重连）
 let reconnectTimer = null
 const handlers = new Set()
 let hbTimer = null
@@ -13,15 +15,38 @@ const PONG_TIMEOUT = 30000 // 超过 30s 未收到任何报文，判定连接假
 const MAX_RETRY_INTERVAL = 30000 // 重连上限 30s
 
 export function connect() {
+    // 已连接或正在建立连接，不重复创建
+    if (connected || connecting) return
     const token = uni.getStorageSync('token')
     if (!token) return
 
-    socketTask = uni.connectSocket({
-        url: `ws://localhost:8081/ws/chat?token=${token}`, // 开发环境直连后端
-    })
+    // 一次新的建连请求：重新开放自动重连（退出登录后再次登录的场景）
+    manualClose = false
+    connecting = true
+    let task = null
+    try {
+        // 关键：H5 平台上 uni.connectSocket 只有传入 success/complete 回调才返回 SocketTask，
+        // 否则返回 Promise，导致 onOpen/onClose 等事件无法注册（连接虽建、心跳不发、消息被拦）。
+        task = uni.connectSocket({
+            url: `ws://localhost:8081/ws/chat?token=${token}`, // 开发环境直连后端
+            complete: () => {},
+        })
+    } catch (e) {
+        console.warn('WebSocket connect fail', e)
+        connecting = false
+        return
+    }
+    // 防御：确认拿到的是可注册事件的 SocketTask（老年份 / 特殊平台兜底）
+    if (!task || typeof task.onOpen !== 'function') {
+        console.warn('uni.connectSocket 未返回 SocketTask，本次建连作废', task)
+        connecting = false
+        return
+    }
+    socketTask = task
 
     socketTask.onOpen(() => {
         connected = true
+        connecting = false
         retry = 0
         lastBeatAt = Date.now()
         startHeartbeat()
@@ -35,7 +60,10 @@ export function connect() {
 
     socketTask.onClose(() => {
         connected = false
+        connecting = false
         stopHeartbeat()
+        // 主动断开（退出登录）后不再自动重连
+        if (manualClose) return
         scheduleReconnect()
     })
 
@@ -71,6 +99,7 @@ export function onMessage(fn) {
 // 发送：统一信封，必须 JSON 序列化
 export function send(obj) {
     if (!connected || !socketTask) return
+    console.log('send', obj)
     socketTask.send({ data: JSON.stringify(obj) })
 }
 
@@ -101,6 +130,8 @@ function stopHeartbeat() {
 
 // 指数退避重连：1s -> 2s -> 4s ... 封顶 30s
 function scheduleReconnect() {
+    // 已主动断开（退出登录）时不再重连
+    if (manualClose) return
     if (reconnectTimer) return
     const delay = Math.min(1000 * 2 ** retry++, MAX_RETRY_INTERVAL)
     reconnectTimer = setTimeout(() => {
@@ -111,6 +142,9 @@ function scheduleReconnect() {
 
 // 主动断开（退出登录/离开页面时调用），并清空心跳与重连
 export function disconnect() {
+    manualClose = true
+    connecting = false
+    connected = false
     stopHeartbeat()
     if (reconnectTimer) {
         clearTimeout(reconnectTimer)
@@ -120,5 +154,4 @@ export function disconnect() {
         socketTask.close()
         socketTask = null
     }
-    connected = false
 }
