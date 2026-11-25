@@ -53,7 +53,7 @@ const toViewItem = (raw) => {
   return {
     id: raw.id,
     mine: raw.senderId === currentUserId,
-    nickname: user.nickname || '成员',
+    nickname: raw.senderName || user.nickname || '成员',
     avatar: user.avatar || '',
     senderId: raw.senderId,
     content: raw.content,
@@ -110,6 +110,13 @@ const goBack = () => {
   uni.navigateBack()
 }
 
+// 群聊详情：展示群成员 / 我的昵称 / 邀请码，可退出群聊
+const openGroupDetail = () => {
+  uni.navigateTo({
+    url: `/pages/message/groupDetail?groupId=${groupId.value}&groupName=${encodeURIComponent(groupName.value)}`,
+  })
+}
+
 // 发送消息
 const handleSend = async () => {
   const content = (inputValue.value || '').trim()
@@ -157,7 +164,7 @@ onUnload(() => {
         <text>{{ groupName }}</text>
       </view>
       <view class="header-right">
-        <uni-icons type="bars" size="30"></uni-icons>
+        <uni-icons type="bars" size="30" @click="openGroupDetail"></uni-icons>
       </view>
     </view>
 

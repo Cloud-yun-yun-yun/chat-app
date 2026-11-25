@@ -56,12 +56,27 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
         GroupMessage message = GroupMessage.builder()
                 .groupId(groupId)
                 .senderId(userId)
-                .senderName(lookupNickname(userId))
+                .senderName(lookupGroupNickname(groupId, userId))
                 .content(content)
                 .createTime(LocalDateTime.now())
                 .build();
         save(message);
         return message;
+    }
+
+    /**
+     * 发送者名称优先取群昵称，未设置时回退用户昵称。
+     */
+    private String lookupGroupNickname(Long groupId, Long userId) {
+        GroupMember member = groupMemberMapper.selectOne(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, groupId)
+                .eq(GroupMember::getUserId, userId));
+        if (member != null && StringUtils.hasText(member.getGroupNickname())) {
+            return member.getGroupNickname();
+        }
+        User user = userMapper.selectById(userId);
+        String nickname = user == null ? null : user.getNickname();
+        return StringUtils.hasText(nickname) ? nickname : "成员";
     }
 
     /**
@@ -93,12 +108,6 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
                 m.setSenderName(nicknameMap.get(m.getSenderId()));
             }
         });
-    }
-
-    private String lookupNickname(Long userId) {
-        User user = userMapper.selectById(userId);
-        String nickname = user == null ? null : user.getNickname();
-        return StringUtils.hasText(nickname) ? nickname : "成员";
     }
 
     private void checkMember(Long groupId, Long userId) {

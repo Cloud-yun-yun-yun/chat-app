@@ -1,13 +1,18 @@
 package com.yun.collab.modules.friend.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.github.houbb.sensitive.word.core.SensitiveWordHelper;
+import com.yun.collab.common.context.BaseContext;
 import com.yun.collab.common.hadndler.BusinessException;
+import com.yun.collab.modules.friend.dao.FriendMapper;
 import com.yun.collab.modules.friend.dao.PrivateMessageMapper;
+import com.yun.collab.modules.friend.model.Friend;
 import com.yun.collab.modules.friend.model.PrivateMessage;
 import com.yun.collab.modules.user.dao.UserMapper;
 import com.yun.collab.modules.user.model.User;
 import java.time.LocalDateTime;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,6 +23,35 @@ import org.springframework.util.StringUtils;
 public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, PrivateMessage> {
 
     private final UserMapper userMapper;
+
+    private final FriendMapper friendMapper;
+
+    /**
+     * 私聊历史消息：仅好友之间可查看，按时间正序返回
+     */
+    public List<PrivateMessage> history(Long friendId) {
+        Long userId = BaseContext.getCurrentId();
+        if (friendId == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "缺少聊天对象");
+        }
+        if (!isFriend(userId, friendId)) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "你们还不是好友，无法查看聊天记录");
+        }
+        return list(new LambdaQueryWrapper<PrivateMessage>()
+                .and(w -> w.eq(PrivateMessage::getFromUserId, userId)
+                        .eq(PrivateMessage::getToUserId, friendId)
+                        .or()
+                        .eq(PrivateMessage::getFromUserId, friendId)
+                        .eq(PrivateMessage::getToUserId, userId))
+                .orderByAsc(PrivateMessage::getCreateTime));
+    }
+
+    private boolean isFriend(Long userId, Long friendId) {
+        Long count = friendMapper.selectCount(new LambdaQueryWrapper<Friend>()
+                .eq(Friend::getUserId, userId)
+                .eq(Friend::getFriendId, friendId));
+        return count != null && count > 0;
+    }
 
     public PrivateMessage savePrivateMessage(Long fromUserId, Long toUserId, String content) {
         if (toUserId == null) {

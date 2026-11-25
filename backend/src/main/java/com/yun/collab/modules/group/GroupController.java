@@ -2,9 +2,11 @@ package com.yun.collab.modules.group;
 
 
 import com.yun.collab.common.result.Result;
+import com.yun.collab.modules.group.model.GroupDetailVO;
 import com.yun.collab.modules.group.model.GroupInfoDTO;
 import com.yun.collab.modules.group.model.GroupInfoVO;
 import com.yun.collab.modules.group.model.GroupJoinDTO;
+import com.yun.collab.modules.group.model.UpdateGroupNicknameDTO;
 import com.yun.collab.modules.group.model.GroupMessage;
 import com.yun.collab.modules.group.service.GroupInfoService;
 import com.yun.collab.modules.group.service.GroupMessageService;
@@ -40,6 +42,11 @@ public class GroupController {
         return Result.success(groupService.quitGroup(groupId));
     }
 
+    @PostMapping("/member/nickname")
+    public Result<String> updateGroupNickname(@RequestBody UpdateGroupNicknameDTO dto) {
+        return Result.success(groupService.updateGroupNickname(dto));
+    }
+
     @PostMapping("/delete/{groupId}")
     public Result<String> deleteGroup(@PathVariable Long groupId) {
         return Result.success(groupService.deleteGroup(groupId));
@@ -53,5 +60,10 @@ public class GroupController {
     @GetMapping("/{groupId}/messages")
     public Result<List<GroupMessage>> groupMessages(@PathVariable Long groupId) {
         return Result.success(groupMessageService.history(groupId));
+    }
+
+    @GetMapping("/{groupId}/detail")
+    public Result<GroupDetailVO> groupDetail(@PathVariable Long groupId) {
+        return Result.success(groupService.groupDetail(groupId));
     }
 }

@@ -5,8 +5,10 @@ import com.yun.collab.modules.friend.model.FriendRequestVO;
 import com.yun.collab.modules.friend.model.FriendSearchVO;
 import com.yun.collab.modules.friend.model.FriendVO;
 import com.yun.collab.modules.friend.model.HandleFriendRequestDTO;
+import com.yun.collab.modules.friend.model.PrivateMessage;
 import com.yun.collab.modules.friend.model.SendFriendRequestDTO;
 import com.yun.collab.modules.friend.service.FriendService;
+import com.yun.collab.modules.friend.service.PrivateMessageService;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -24,6 +26,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class FriendController {
 
     private final FriendService friendService;
+
+    private final PrivateMessageService privateMessageService;
 
     @GetMapping("/list")
     public Result<List<FriendVO>> listFriends() {
@@ -53,5 +57,10 @@ public class FriendController {
     @DeleteMapping("/{friendId}")
     public Result<String> removeFriend(@PathVariable Long friendId) {
         return Result.success(friendService.removeFriend(friendId));
+    }
+
+    @GetMapping("/{friendId}/messages")
+    public Result<List<PrivateMessage>> privateMessages(@PathVariable Long friendId) {
+        return Result.success(privateMessageService.history(friendId));
     }
 }

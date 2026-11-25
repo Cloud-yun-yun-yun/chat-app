@@ -14,6 +14,11 @@ import com.yun.collab.modules.group.model.GroupInfoVO;
 import com.yun.collab.modules.group.model.GroupJoinDTO;
 import com.yun.collab.modules.group.model.GroupMember;
 import com.yun.collab.modules.group.model.GroupMessage;
+import com.yun.collab.modules.group.model.GroupMemberVO;
+import com.yun.collab.modules.group.model.GroupDetailVO;
+import com.yun.collab.modules.group.model.UpdateGroupNicknameDTO;
+import com.yun.collab.modules.user.model.UserBriefVO;
+import com.yun.collab.modules.user.service.UserService;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
@@ -33,6 +38,8 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
     private final GroupMemberMapper groupMemberMapper;
 
     private final GroupMessageMapper groupMessageMapper;
+
+    private final UserService userService;
 
     @Transactional
     public GroupInfoVO createGroup(GroupInfoDTO dto) {
@@ -55,9 +62,12 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
                 .build();
         save(info);
 
+        // 群主入群：默认群昵称取用户昵称，后续可自行修改
+        UserBriefVO meBrief = userService.listBriefByUserIds(List.of(ownerId)).get(ownerId);
         groupMemberMapper.insert(GroupMember.builder()
                 .groupId(info.getId())
                 .userId(ownerId)
+                .groupNickname(meBrief == null ? null : meBrief.nickname())
                 .joinTime(LocalDateTime.now())
                 .build());
 
@@ -109,6 +119,103 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
                 .toList();
     }
 
+    /**
+     * 群聊详情：群信息 + 成员列表（昵称/头像/是否群主/是否我）+ 我的昵称
+     */
+    public GroupDetailVO groupDetail(Long groupId) {
+        Long userId = BaseContext.getCurrentId();
+        GroupInfo group = getById(groupId);
+        if (group == null) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "群聊不存在");
+        }
+
+        Long memberCount = groupMemberMapper.selectCount(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, groupId)
+                .eq(GroupMember::getUserId, userId));
+        if (memberCount == 0) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "您不是该群聊成员");
+        }
+
+        List<GroupMember> members = groupMemberMapper.selectList(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, groupId));
+        if (members.isEmpty()) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "群聊成员为空");
+        }
+
+        List<Long> userIds = members.stream()
+                .map(GroupMember::getUserId)
+                .toList();
+        Map<Long, UserBriefVO> briefMap = userService.listBriefByUserIds(userIds);
+
+        List<GroupMemberVO> memberVOs = members.stream()
+                .filter(m -> briefMap.get(m.getUserId()) != null)
+                .map(m -> GroupMemberVO.builder()
+                        .userId(m.getUserId())
+                        .nickname(briefMap.get(m.getUserId()).nickname())
+                        .groupNickname(StringUtils.hasText(m.getGroupNickname())
+                                ? m.getGroupNickname()
+                                : briefMap.get(m.getUserId()).nickname())
+                        .avatar(briefMap.get(m.getUserId()).avatar())
+                        .owner(m.getUserId().equals(group.getGroupOwner()))
+                        .me(m.getUserId().equals(userId))
+                        .build())
+                .toList();
+
+        UserBriefVO me = briefMap.get(userId);
+        GroupMember myMember = members.stream()
+                .filter(m -> m.getUserId().equals(userId))
+                .findFirst()
+                .orElse(null);
+        String myGroupNickname = myMember != null && StringUtils.hasText(myMember.getGroupNickname())
+                ? myMember.getGroupNickname()
+                : (me == null ? null : me.nickname());
+        return GroupDetailVO.builder()
+                .id(group.getId())
+                .groupName(group.getGroupName())
+                .groupOwner(group.getGroupOwner())
+                .inviteCode(group.getInviteCode())
+                .createTime(group.getCreateTime())
+                .myUserId(userId)
+                .myNickname(me == null ? null : me.nickname())
+                .myGroupNickname(myGroupNickname)
+                .members(memberVOs)
+                .build();
+    }
+
+    /**
+     * 修改我的群昵称：仅群内成员可修改自己的群昵称
+     */
+    @Transactional
+    public String updateGroupNickname(UpdateGroupNicknameDTO dto) {
+        if (dto == null || dto.groupId() == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "缺少群聊标识");
+        }
+        String nickname = dto.groupNickname();
+        if (!StringUtils.hasText(nickname)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "群昵称不能为空");
+        }
+        if (nickname.length() > 50) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "群昵称最长 50 个字符");
+        }
+        if (SensitiveWordHelper.contains(nickname)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "群昵称包含违规词汇，请修改后重试");
+        }
+
+        Long userId = BaseContext.getCurrentId();
+        GroupMember member = groupMemberMapper.selectOne(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, dto.groupId())
+                .eq(GroupMember::getUserId, userId));
+        if (member == null) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "您不是该群聊成员");
+        }
+
+        GroupMember update = new GroupMember();
+        update.setId(member.getId());
+        update.setGroupNickname(nickname);
+        groupMemberMapper.updateById(update);
+        return "群昵称修改成功";
+    }
+
     @Transactional
     public String joinGroup(String inviteCode) {
         if (!StringUtils.hasText(inviteCode)) {
@@ -128,9 +235,12 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "您已在群聊中");
         }
 
+        // 入群：默认群昵称取用户昵称，后续可自行修改
+        UserBriefVO meBrief = userService.listBriefByUserIds(List.of(userId)).get(userId);
         groupMemberMapper.insert(GroupMember.builder()
                 .groupId(group.getId())
                 .userId(userId)
+                .groupNickname(meBrief == null ? null : meBrief.nickname())
                 .joinTime(LocalDateTime.now())
                 .build());
         return "加入成功";

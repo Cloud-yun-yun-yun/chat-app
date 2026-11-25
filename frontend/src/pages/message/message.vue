@@ -1,17 +1,36 @@
 <script setup>
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { createGroup, joinGroup, getMyGroups } from '../../api/bussiness.js'
+import {
+  createGroup,
+  joinGroup,
+  getMyGroups,
+  listFriends,
+  searchFriend,
+  sendFriendRequest,
+  removeFriend,
+  getCurrentUser,
+} from '../../api/bussiness.js'
 import { onMessage, connect } from '../../utils/ws.js'
 
 const showMenu = ref(false)
-const messageList = ref([])
+const activeTab = ref('chat') // chat=会话列表 / friends=好友列表
+const messageList = ref([]) // 会话列表 [ { id, type: 'GROUP'|'USER', nickname, avatar, lastMessage, time } ]
+const friendList = ref([]) // 好友列表 [ { friendId, nickname, avatar } ]
 let unsubscribe = null
 let wsSubscribed = false
+let currentUserId = null
+
+// ----- 添加好友弹层 -----
+const addFriendVisible = ref(false)
+const searchPhone = ref('')
+const searching = ref(false)
+const searchResult = ref(null) // FriendSearchVO
+const applyMessage = ref('')
 
 const pad = (n) => (n < 10 ? '0' + n : '' + n)
 
-// 时间格式化：今天显示 时:分，昨天显示“昨天”，今年显示 M月D日，更早显示 年/月/日
+// 时间格式化：今天显示 时:分，昨天显示"昨天"，今年显示 M月D日，更早显示 年/月/日
 const formatTime = (timeStr) => {
   if (!timeStr) return ''
   const date = new Date(timeStr)
@@ -32,23 +51,25 @@ const formatTime = (timeStr) => {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
 }
 
-// 收到实时群聊消息：按 groupId 删除旧会话，用最新消息构造新项插入首位（置顶）
-// envelope: { type: 'CHAT', chatType: 'GROUP', groupId, data: GroupMessage }
-const applyNewMessage = async (raw) => {
-  if (!raw || raw.type !== 'CHAT' || raw.chatType !== 'GROUP') return
-  const groupId = raw.groupId
-  const data = raw.data // GroupMessage: id, groupId, senderId, senderName, content, createTime
-  if (groupId == null || !data || data.content == null) return
+const sortTime = (timeStr) => {
+  const t = new Date(timeStr).getTime()
+  return isNaN(t) ? 0 : t
+}
 
-  const index = messageList.value.findIndex((item) => item.id === groupId)
+// 收到实时群聊消息：按 groupId 删除旧会话，用最新消息构造新项插入首位（置顶）
+const applyRealtimeGroup = async (groupId, data) => {
+  const index = messageList.value.findIndex(
+      (item) => item.type === 'GROUP' && item.id === groupId
+  )
   if (index === -1) {
-    // 列表里还没有这个会话（比如刚加入的新群），直接重新拉取一次列表
-    await loadGroups()
+    // 列表里还没有这个会话（比如刚加入的新群），直接重新拉取一次
+    await loadAll()
     return
   }
   const old = messageList.value[index]
   messageList.value.splice(index, 1)
   messageList.value.unshift({
+    type: 'GROUP',
     id: groupId,
     nickname: old.nickname,
     avatar: old.avatar || '',
@@ -57,38 +78,110 @@ const applyNewMessage = async (raw) => {
   })
 }
 
+// 收到实时私聊消息：找到/创建与好友的会话，用最新消息置顶
+const applyRealtimeUser = async (data) => {
+  if (currentUserId == null) return
+  const fromId = Number(data.fromUserId)
+  const toId = Number(data.toUserId)
+  const friendId = fromId === currentUserId ? toId : fromId
+  const index = messageList.value.findIndex(
+      (item) => item.type === 'USER' && Number(item.id) === Number(friendId)
+  )
+  if (index === -1) {
+    await loadAll()
+    return
+  }
+  const old = messageList.value[index]
+  messageList.value.splice(index, 1)
+  messageList.value.unshift({
+    type: 'USER',
+    id: old.id,
+    nickname: old.nickname,
+    avatar: old.avatar || '',
+    lastMessage: data.content,
+    time: formatTime(data.createTime),
+  })
+}
+
+// envelope: { type: 'CHAT', chatType: 'GROUP'|'USER', groupId | toUserId, data }
+const applyNewMessage = async (raw) => {
+  if (!raw || raw.type !== 'CHAT') return
+  if (raw.chatType === 'GROUP') {
+    if (raw.groupId == null || !raw.data || raw.data.content == null) return
+    await applyRealtimeGroup(Number(raw.groupId), raw.data)
+  } else if (raw.chatType === 'USER') {
+    if (!raw.data || raw.data.content == null) return
+    await applyRealtimeUser(raw.data)
+  }
+}
+
 const bindRealtime = () => {
   if (wsSubscribed) return
   wsSubscribed = true
   unsubscribe = onMessage(applyNewMessage)
 }
 
-// 拉取我的群聊列表：展示 群名 + 最后一条消息 + 时间
-const loadGroups = async () => {
+// 拉取会话列表：群聊会话 + 好友私聊会话混合，按最后消息时间倒序
+const loadAll = async () => {
   const token = uni.getStorageSync('token')
   if (!token) {
     messageList.value = []
+    friendList.value = []
     return
   }
   try {
-    const groups = await getMyGroups()
-    messageList.value = (groups || []).map((g) => ({
-      id: g.id,
-      nickname: g.groupName,
-      avatar: g.avatar || '',
-      lastMessage: g.lastMessage || '',
-      time: formatTime(g.lastMessageTime),
-    }))
+    const user = await getCurrentUser()
+    currentUserId = user ? user.id : null
   } catch (e) {
-    // 错误提示已由 request 统一处理
+    currentUserId = null
+  }
+  const groups = await getMyGroups().catch(() => [])
+  const friends = await listFriends().catch(() => [])
+
+  const chatList = (groups || []).map((g) => ({
+    type: 'GROUP',
+    id: g.id,
+    nickname: g.groupName,
+    avatar: g.avatar || '',
+    lastMessage: g.lastMessage || '',
+    time: formatTime(g.lastMessageTime),
+    sort: sortTime(g.lastMessageTime),
+  }))
+  chatList.push(...(friends || []).map((f) => ({
+    type: 'USER',
+    id: f.friendId,
+    nickname: f.nickname,
+    avatar: f.avatar || '',
+    lastMessage: f.lastMessage || '',
+    time: formatTime(f.lastMessageTime),
+    sort: sortTime(f.lastMessageTime),
+  })))
+  chatList.sort((a, b) => b.sort - a.sort)
+  messageList.value = chatList
+
+  friendList.value = (friends || []).map((f) => ({
+    friendId: f.friendId,
+    nickname: f.nickname,
+    avatar: f.avatar || '',
+  }))
+}
+
+// 点击会话：私聊去 friendChat，群聊去 chatView
+const openChat = (item) => {
+  if (item.type === 'GROUP') {
+    uni.navigateTo({
+      url: `/pages/message/chatView?groupId=${item.id}&groupName=${encodeURIComponent(item.nickname)}`,
+    })
+  } else {
+    uni.navigateTo({
+      url: `/pages/message/friendChat?friendId=${item.id}&friendName=${encodeURIComponent(item.nickname)}`,
+    })
   }
 }
 
-// 点击会话：跳转到群聊视图，并携带群 id 和群名称
-const openChat = (item) => {
-  uni.navigateTo({
-    url: `/pages/message/chatView?groupId=${item.id}&groupName=${encodeURIComponent(item.nickname)}`,
-  })
+const switchTab = (tab) => {
+  activeTab.value = tab
+  showMenu.value = false
 }
 
 const toggleMenu = () => {
@@ -98,10 +191,83 @@ const openMenu = () => {
   toggleMenu()
 }
 
-// 添加朋友：当前只做群聊，先占位
+// ----- 好友相关 -----
+
+// 添加朋友：打开弹层，输手机号搜索
 const handleAddFriend = () => {
   showMenu.value = false
-  uni.showToast({ title: '好友功能暂未开放', icon: 'none' })
+  searchPhone.value = ''
+  searchResult.value = null
+  applyMessage.value = ''
+  addFriendVisible.value = true
+}
+
+// 搜索用户
+const doSearchFriend = async () => {
+  const phone = (searchPhone.value || '').trim()
+  if (!/^1\d{10}$/.test(phone)) {
+    uni.showToast({ title: '手机号格式不正确', icon: 'none' })
+    return
+  }
+  if (searching.value) return
+  searching.value = true
+  try {
+    searchResult.value = await searchFriend(phone)
+  } catch (e) {
+    searchResult.value = null
+  } finally {
+    searching.value = false
+  }
+}
+
+// 发送好友申请
+const doSendRequest = async () => {
+  const phone = (searchPhone.value || '').trim()
+  if (!searchResult.value || searchResult.value.isFriend || searchResult.value.requestSent) return
+  try {
+    await sendFriendRequest({ phone, message: (applyMessage.value || '').trim() })
+    uni.showToast({ title: '好友申请已发送', icon: 'success' })
+    addFriendVisible.value = false
+  } catch (e) {
+    // 错误提示已由 request 统一处理
+  }
+}
+
+const closeAddFriend = () => {
+  addFriendVisible.value = false
+}
+
+// 好友列表操作：进入私聊
+const openFriendChat = (friend) => {
+  uni.navigateTo({
+    url: `/pages/message/friendChat?friendId=${friend.friendId}&friendName=${encodeURIComponent(friend.nickname)}`,
+  })
+}
+
+// 删除好友
+const deleteFriend = (friend) => {
+  uni.showModal({
+    title: '删除好友',
+    content: `确定要删除好友「${friend.nickname}」吗？`,
+    success: async (res) => {
+      if (!res.confirm) return
+      try {
+        await removeFriend(friend.friendId)
+        uni.showToast({ title: '已删除', icon: 'none' })
+        loadAll()
+      } catch (e) {
+        // 错误提示已由 request 统一处理
+      }
+    },
+  })
+}
+
+// ----- 群聊相关 -----
+
+// 好友申请列表页面
+const handleFriendRequest = () => {
+  showMenu.value = false
+  uni.navigateTo({ url: '/pages/message/friendRequest' })
 }
 
 // 加入群聊：输入邀请码后调用接口并刷新列表
@@ -121,7 +287,7 @@ const handleJoinGroup = () => {
       try {
         await joinGroup(inviteCode)
         uni.showToast({ title: '加入成功', icon: 'success' })
-        loadGroups()
+        loadAll()
       } catch (e) {
         // 错误提示已由 request 统一处理
       }
@@ -146,7 +312,7 @@ const handleCreateGroup = () => {
       try {
         await createGroup(groupName)
         uni.showToast({ title: '创建成功', icon: 'success' })
-        loadGroups()
+        loadAll()
       } catch (e) {
         // 错误提示已由 request 统一处理
       }
@@ -155,34 +321,45 @@ const handleCreateGroup = () => {
 }
 
 onShow(() => {
-  // 页面每次展示时确保连接存在：本地已有 token 直接进入本页、或在其他页面登录后跳转过来，都会在此补建/复用连接
   connect()
   bindRealtime()
-  loadGroups()
+  loadAll()
 })
 </script>
 <template>
   <view class="message-page">
+    <!-- 头部：Tab 切换 + 右上角 + -->
     <view class="page-header">
-      <text>信息</text>
-      <!-- 给图标加上点击事件，并加个 id 方便稍后定位 -->
+      <view class="header-tabs">
+        <view
+            class="tab-item"
+            :class="{ 'tab-active': activeTab === 'chat' }"
+            @click="switchTab('chat')"
+        >
+          <text>聊天</text>
+        </view>
+        <view
+            class="tab-item"
+            :class="{ 'tab-active': activeTab === 'friends' }"
+            @click="switchTab('friends')"
+        >
+          <text>好友</text>
+        </view>
+      </view>
       <uni-icons id="add-icon" type="plus" size="30" @click="openMenu"></uni-icons>
     </view>
 
-    <view class="page-body">
-      <view
-          v-if="messageList.length === 0"
-          class="empty-tip"
-      >
-        <text>暂无群聊，点击右上角 + 新建或加入群聊</text>
+    <!-- 会话列表 -->
+    <scroll-view v-if="activeTab === 'chat'" class="page-body" scroll-y>
+      <view v-if="messageList.length === 0" class="empty-tip">
+        <text>暂无会话，点右上角 + 添加好友或新建群聊</text>
       </view>
       <view
           v-for="item in messageList"
-          :key="item.id"
+          :key="item.type + '-' + item.id"
           class="page-content"
           @click="openChat(item)"
       >
-        <!-- 最左侧：头像 -->
         <view class="message-avatar">
           <image
               v-if="item.avatar"
@@ -190,19 +367,53 @@ onShow(() => {
               :src="item.avatar"
               mode="aspectFill"
           />
-          <text v-else class="avatar-text">{{ item.nickname[0] }}</text>
+          <text v-else class="avatar-text">{{ (item.nickname || '?')[0] }}</text>
         </view>
 
-        <!-- 中间：昵称 + 最新消息 -->
         <view class="message-main">
-          <text class="message-nickname">{{ item.nickname }}</text>
+          <view class="nickname-row">
+            <text class="message-nickname">{{ item.nickname }}</text>
+            <view class="type-tag" :class="item.type === 'GROUP' ? 'tag-group' : 'tag-user'">
+              <text>{{ item.type === 'GROUP' ? '群聊' : '私聊' }}</text>
+            </view>
+          </view>
           <text class="message-last-message" v-if="item.lastMessage">{{ item.lastMessage }}</text>
         </view>
 
-        <!-- 最右侧：日期 -->
         <text class="message-time">{{ item.time }}</text>
       </view>
-    </view>
+    </scroll-view>
+
+    <!-- 好友列表 -->
+    <scroll-view v-else class="page-body" scroll-y>
+      <view v-if="friendList.length === 0" class="empty-tip">
+        <text>暂无好友，点右上角 + 添加朋友</text>
+      </view>
+      <view
+          v-for="friend in friendList"
+          :key="friend.friendId"
+          class="page-content friend-row"
+      >
+        <view class="message-avatar" @click="openFriendChat(friend)">
+          <image
+              v-if="friend.avatar"
+              class="avatar-img"
+              :src="friend.avatar"
+              mode="aspectFill"
+          />
+          <text v-else class="avatar-text">{{ (friend.nickname || '?')[0] }}</text>
+        </view>
+
+        <view class="message-main" @click="openFriendChat(friend)">
+          <text class="message-nickname">{{ friend.nickname }}</text>
+        </view>
+
+        <view class="friend-actions">
+          <view class="friend-btn chat-btn" @click="openFriendChat(friend)">发消息</view>
+          <view class="friend-btn del-btn" @click="deleteFriend(friend)">删除</view>
+        </view>
+      </view>
+    </scroll-view>
 
     <view v-if="showMenu" class="mask" @click="showMenu = false"></view>
 
@@ -212,6 +423,10 @@ onShow(() => {
         <uni-icons type="personadd" size="20" color="#333"></uni-icons>
         <text class="menu-text">添加朋友</text>
       </view>
+      <view class="menu-item" @click="handleFriendRequest">
+        <uni-icons type="person-filled" size="20" color="#333"></uni-icons>
+        <text class="menu-text">好友申请</text>
+      </view>
       <view class="menu-item" @click="handleJoinGroup">
         <uni-icons type="staff" size="20" color="#333"></uni-icons>
         <text class="menu-text">加入群聊</text>
@@ -219,6 +434,64 @@ onShow(() => {
       <view class="menu-item" @click="handleCreateGroup">
         <uni-icons type="redo" size="20" color="#333"></uni-icons>
         <text class="menu-text">新建群聊</text>
+      </view>
+    </view>
+
+    <!-- 添加朋友弹层 -->
+    <view v-if="addFriendVisible" class="add-friend-mask" @click="closeAddFriend">
+      <view class="add-friend-panel" @click.stop>
+        <view class="panel-title">添加朋友</view>
+        <view class="search-row">
+          <uni-easyinput
+              class="custom-input"
+              v-model="searchPhone"
+              type="number"
+              :maxlength="11"
+              placeholder="请输入对方手机号"
+          />
+          <button class="search-btn" size="mini" :loading="searching" @click="doSearchFriend">搜索</button>
+        </view>
+
+        <template v-if="searchResult">
+          <view class="search-result">
+            <view class="search-avatar">
+              <image
+                  v-if="searchResult.avatar"
+                  class="avatar-img"
+                  :src="searchResult.avatar"
+                  mode="aspectFill"
+              />
+              <text v-else class="avatar-text">{{ (searchResult.nickname || '?')[0] }}</text>
+            </view>
+            <view class="search-main">
+              <text class="search-name">{{ searchResult.nickname }}</text>
+              <view class="search-status">
+                <text v-if="searchResult.isSelf" class="status-text">这是你自己</text>
+                <text v-else-if="searchResult.isFriend" class="status-text">你们已经是好友</text>
+                <text v-else-if="searchResult.requestSent" class="status-text">已发送过申请，等待对方处理</text>
+                <uni-easyinput
+                    v-else
+                    class="custom-input msg-input"
+                    v-model="applyMessage"
+                    maxlength="100"
+                    placeholder="验证消息（可选）"
+                />
+              </view>
+            </view>
+          </view>
+          <button
+              v-if="!searchResult.isSelf && !searchResult.isFriend && !searchResult.requestSent"
+              class="apply-btn"
+              type="primary"
+              @click="doSendRequest"
+          >
+            发送申请
+          </button>
+        </template>
+
+        <view class="panel-buttons">
+          <button class="panel-cancel" @click="closeAddFriend">关闭</button>
+        </view>
       </view>
     </view>
   </view>
@@ -246,10 +519,34 @@ onShow(() => {
   z-index: 100;
 }
 
-.page-header text {
+.header-tabs {
+  display: flex;
+  align-items: center;
+  gap: 40rpx;
+}
+.tab-item {
+  padding: 10rpx 0;
+  position: relative;
+}
+.tab-item text {
+  font-size: 32rpx;
+  color: #666666;
+}
+.tab-item.tab-active text {
   font-size: 34rpx;
   font-weight: bold;
-  color: #333333;
+  color: #007aff;
+}
+.tab-item.tab-active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: -4rpx;
+  width: 40rpx;
+  height: 6rpx;
+  border-radius: 999rpx;
+  background-color: #007aff;
 }
 
 .page-header .uni-icons {
@@ -369,6 +666,11 @@ onShow(() => {
   min-width: 0; /* 允许内部文字被截断，防止挤压日期 */
 }
 
+.nickname-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
 .message-nickname {
   font-size: 30rpx;
   color: #333333;
@@ -376,6 +678,23 @@ onShow(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 320rpx;
+}
+
+.type-tag {
+  margin-left: 12rpx;
+  flex-shrink: 0;
+  font-size: 20rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+}
+.tag-group {
+  background-color: #f0f0f0;
+  color: #666666;
+}
+.tag-user {
+  background-color: #dce9ff;
+  color: #007aff;
 }
 
 .message-last-message {
@@ -393,5 +712,147 @@ onShow(() => {
   margin-left: 20rpx;
   font-size: 24rpx;
   color: #bbbbbb;
+}
+
+/* 好友行 */
+.friend-row {
+  justify-content: flex-start;
+}
+.friend-actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  flex-shrink: 0;
+  margin-left: 16rpx;
+}
+.friend-btn {
+  font-size: 24rpx;
+  padding: 8rpx 24rpx;
+  border-radius: 999rpx;
+}
+.friend-btn.chat-btn {
+  background-color: #007aff;
+  color: #ffffff;
+}
+.friend-btn.del-btn {
+  background-color: #ffffff;
+  color: #ff3b30;
+  border: 1rpx solid #ff3b30;
+}
+
+/* ---- 添加朋友弹层 ---- */
+.add-friend-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.add-friend-panel {
+  width: 82%;
+  background-color: #ffffff;
+  border-radius: 24rpx;
+  padding: 40rpx 36rpx 24rpx;
+  box-sizing: border-box;
+}
+.panel-title {
+  font-size: 34rpx;
+  font-weight: bold;
+  color: #333333;
+  text-align: center;
+  margin-bottom: 30rpx;
+}
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.search-row .custom-input {
+  flex: 1;
+}
+.search-btn {
+  flex-shrink: 0;
+  margin: 0;
+  background-color: #007aff;
+  color: #ffffff;
+  border-radius: 12rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  padding: 0 32rpx;
+  font-size: 28rpx;
+}
+.search-btn::after {
+  border: none;
+}
+
+.search-result {
+  display: flex;
+  align-items: center;
+  margin-top: 30rpx;
+  padding: 24rpx;
+  background-color: #f8f9fa;
+  border-radius: 16rpx;
+}
+.search-avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  background-color: #dce9ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.search-main {
+  flex: 1;
+  margin-left: 20rpx;
+  min-width: 0;
+}
+.search-name {
+  font-size: 30rpx;
+  color: #333333;
+  font-weight: 500;
+}
+.search-status {
+  margin-top: 8rpx;
+}
+.status-text {
+  font-size: 26rpx;
+  color: #999999;
+}
+.msg-input {
+  margin-top: 8rpx;
+}
+
+.apply-btn {
+  margin-top: 30rpx;
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 16rpx;
+  font-size: 32rpx;
+  background: linear-gradient(90deg, #007aff, #338cff);
+  border: none;
+}
+
+.panel-buttons {
+  margin-top: 20rpx;
+}
+.panel-cancel {
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 16rpx;
+  font-size: 32rpx;
+  background-color: #f5f6f8;
+  color: #666666;
+  border: none;
+}
+.panel-cancel::after {
+  border: none;
 }
 </style>

@@ -23,5 +23,8 @@ public class GroupMember {
 
     private Long userId;
 
+    /** 群内昵称：加入群聊时默认取用户昵称，可自行修改 */
+    private String groupNickname;
+
     private LocalDateTime joinTime;
 }

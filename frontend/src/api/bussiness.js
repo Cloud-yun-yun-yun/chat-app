@@ -51,3 +51,41 @@ export const getMyGroups = () =>
 // 群聊历史消息
 export const getGroupMessages = (groupId) =>
   request({ url: `/api/group/${groupId}/messages` })
+
+// 群聊详情（成员列表 / 邀请码 / 我的昵称）
+export const getGroupDetail = (groupId) =>
+  request({ url: `/api/group/${groupId}/detail` })
+
+// 修改我的群昵称：{ groupId, groupNickname }
+export const updateGroupNickname = (groupId, groupNickname) =>
+  request({ url: '/api/group/member/nickname', method: 'POST', data: { groupId, groupNickname } })
+
+// ========== 好友模块 ==========
+
+// 我的好友列表
+export const listFriends = () =>
+  request({ url: '/api/friend/list' })
+
+// 按手机号搜索用户，判断是否好友/是否已申请
+export const searchFriend = (phone) =>
+  request({ url: `/api/friend/search?phone=${phone}` })
+
+// 发送好友申请：{ phone, message }
+export const sendFriendRequest = (data) =>
+  request({ url: '/api/friend/request', method: 'POST', data })
+
+// 我收到的好友申请列表
+export const listFriendRequests = () =>
+  request({ url: '/api/friend/request/list' })
+
+// 处理好友申请：{ requestId, accept }
+export const handleFriendRequest = (data) =>
+  request({ url: '/api/friend/request/handle', method: 'POST', data })
+
+// 删除好友
+export const removeFriend = (friendId) =>
+  request({ url: `/api/friend/${friendId}`, method: 'DELETE' })
+
+// 私聊历史消息
+export const getPrivateMessages = (friendId) =>
+  request({ url: `/api/friend/${friendId}/messages` })
