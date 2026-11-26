@@ -99,25 +99,40 @@ onLoad(() => {
         >
           <view class="req-avatar">
             <image
-                v-if="item.fromAvatar"
+                v-if="item.direction === 'OUT' ? item.toAvatar : item.fromAvatar"
                 class="avatar-img"
-                :src="item.fromAvatar"
+                :src="item.direction === 'OUT' ? item.toAvatar : item.fromAvatar"
                 mode="aspectFill"
             />
-            <text v-else class="avatar-text">{{ (item.fromName || '?')[0] }}</text>
+            <text v-else class="avatar-text">{{
+                ((item.direction === 'OUT' ? item.toName : item.fromName) || '?')[0]
+              }}</text>
           </view>
           <view class="req-main">
-            <text class="req-name">{{ item.fromName }}</text>
+            <view class="req-name-row">
+              <text class="req-name">{{
+                  item.direction === 'OUT' ? item.toName : item.fromName
+                }}</text>
+              <text class="direction-tag" :class="item.direction === 'OUT' ? 'tag-out' : 'tag-in'">{{
+                  item.direction === 'OUT' ? '我发出的' : '收到的申请'
+                }}</text>
+            </view>
             <text v-if="item.message" class="req-message">{{ item.message }}</text>
-            <text v-else class="req-message">请求添加你为好友</text>
+            <text v-else class="req-message">{{
+                item.direction === 'OUT' ? '向对方请求添加好友' : '请求添加你为好友'
+              }}</text>
             <text class="req-time">{{ item.time }}</text>
           </view>
           <view class="req-actions">
-            <template v-if="item.status === 0">
+            <template v-if="item.direction === 'IN' && item.status === 0">
               <button class="action-btn reject" @click="handle(item.requestId, false)">拒绝</button>
               <button class="action-btn accept" @click="handle(item.requestId, true)">同意</button>
             </template>
-            <text v-else class="req-status">{{ statusText(item.status) }}</text>
+            <text
+                v-else
+                class="req-status"
+                :class="item.direction === 'OUT' ? 'status-out' : ''"
+            >{{ statusText(item.status) }}</text>
           </view>
         </view>
       </scroll-view>
@@ -226,6 +241,26 @@ onLoad(() => {
   color: #333333;
   font-weight: 500;
 }
+.req-name-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.direction-tag {
+  margin-left: 12rpx;
+  flex-shrink: 0;
+  font-size: 20rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+}
+.tag-in {
+  background-color: #ffe8cc;
+  color: #ff9500;
+}
+.tag-out {
+  background-color: #dce9ff;
+  color: #007aff;
+}
 .req-message {
   margin-top: 6rpx;
   font-size: 24rpx;
@@ -271,5 +306,8 @@ onLoad(() => {
 .req-status {
   font-size: 26rpx;
   color: #bbbbbb;
+}
+.status-out {
+  color: #007aff;
 }
 </style>

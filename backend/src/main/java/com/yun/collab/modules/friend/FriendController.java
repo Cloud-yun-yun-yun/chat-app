@@ -45,8 +45,8 @@ public class FriendController {
     }
 
     @GetMapping("/request/list")
-    public Result<List<FriendRequestVO>> listReceivedRequests() {
-        return Result.success(friendService.listReceivedRequests());
+    public Result<List<FriendRequestVO>> listFriendRequests() {
+        return Result.success(friendService.listFriendRequests());
     }
 
     @PostMapping("/request/handle")

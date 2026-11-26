@@ -142,32 +142,40 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
     }
 
     /**
-     * 我收到的好友申请列表（待处理）
+     * 好友申请列表：我收到的（IN）+ 我发出的（OUT），按时间倒序。
+     * 状态统一 0=待处理 1=已同意 2=已拒绝。
      */
-    public List<FriendRequestVO> listReceivedRequests() {
+    public List<FriendRequestVO> listFriendRequests() {
         Long userId = BaseContext.getCurrentId();
         List<FriendRequest> requests = friendRequestMapper.selectList(
                 new LambdaQueryWrapper<FriendRequest>()
-                        .eq(FriendRequest::getToUserId, userId)
-                        .orderByAsc(FriendRequest::getStatus)
+                        .and(w -> w.eq(FriendRequest::getFromUserId, userId)
+                                .or()
+                                .eq(FriendRequest::getToUserId, userId))
                         .orderByDesc(FriendRequest::getCreateTime));
 
         if (requests.isEmpty()) {
             return List.of();
         }
-        Set<Long> fromIds = requests.stream()
-                .map(FriendRequest::getFromUserId)
+        Set<Long> ids = requests.stream()
+                .flatMap(r -> List.of(r.getFromUserId(), r.getToUserId()).stream())
                 .collect(Collectors.toSet());
-        Map<Long, UserBriefVO> briefMap = userService.listBriefByUserIds(List.copyOf(fromIds));
+        Map<Long, UserBriefVO> briefMap = userService.listBriefByUserIds(List.copyOf(ids));
 
         return requests.stream()
                 .map(r -> {
-                    UserBriefVO brief = briefMap.get(r.getFromUserId());
+                    boolean inbound = r.getToUserId().equals(userId);
+                    UserBriefVO fromBrief = briefMap.get(r.getFromUserId());
+                    UserBriefVO toBrief = briefMap.get(r.getToUserId());
                     return FriendRequestVO.builder()
                             .requestId(r.getId())
+                            .direction(inbound ? "IN" : "OUT")
                             .fromUserId(r.getFromUserId())
-                            .fromName(brief == null ? r.getFromName() : brief.nickname())
-                            .fromAvatar(brief == null ? null : brief.avatar())
+                            .fromName(fromBrief == null ? r.getFromName() : fromBrief.nickname())
+                            .fromAvatar(fromBrief == null ? null : fromBrief.avatar())
+                            .toUserId(r.getToUserId())
+                            .toName(toBrief == null ? null : toBrief.nickname())
+                            .toAvatar(toBrief == null ? null : toBrief.avatar())
                             .message(r.getMessage())
                             .status(r.getStatus())
                             .createTime(r.getCreateTime())
