@@ -1,6 +1,10 @@
 server:
   port: 8081
 
+websocket:
+  enable: true
+  port: 8878
+
 spring:
   application:
     name: collab-backend
