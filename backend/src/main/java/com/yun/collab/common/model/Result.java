@@ -1,4 +1,4 @@
-package com.yun.collab.common.result;
+package com.yun.collab.common.model;
 
 import java.io.Serializable;
 import lombok.Data;

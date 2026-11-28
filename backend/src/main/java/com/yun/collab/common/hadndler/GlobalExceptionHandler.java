@@ -1,7 +1,7 @@
 package com.yun.collab.common.hadndler;
 
 import lombok.extern.slf4j.Slf4j;
-import com.yun.collab.common.result.Result;
+import com.yun.collab.common.model.Result;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;

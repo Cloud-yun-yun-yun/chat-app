@@ -2,8 +2,8 @@ package com.yun.collab.modules.WebSocketChat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yun.collab.common.hadndler.BusinessException;
-import com.yun.collab.modules.WebSocketChat.model.ChatType;
-import com.yun.collab.modules.WebSocketChat.model.WsMessage;
+import com.yun.collab.common.model.ChatType;
+import com.yun.collab.common.model.Message;
 import com.yun.collab.modules.friend.model.PrivateMessage;
 import com.yun.collab.modules.friend.service.PrivateMessageService;
 import com.yun.collab.modules.group.model.GroupMessage;
@@ -94,9 +94,9 @@ public class ChatHandler extends TextWebSocketHandler {
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
         Long userId = currentUserId(session);
-        WsMessage req;
+        Message req;
         try {
-            req = objectMapper.readValue(message.getPayload(), WsMessage.class);
+            req = objectMapper.readValue(message.getPayload(), Message.class);
         } catch (Exception e) {
             sendError(session, "消息格式错误");
             return;
@@ -136,10 +136,10 @@ public class ChatHandler extends TextWebSocketHandler {
     /**
      * 群聊：落库后，由后端判断"该群的成员"，仅推送给在线成员。
      */
-    private void handleGroupChat(Long userId, WsMessage req) throws Exception {
+    private void handleGroupChat(Long userId, Message req) throws Exception {
         GroupMessage saved = groupMessageService.saveGroupMessage(userId, req.groupId(), req.content());
 
-        WsMessage push = WsMessage.builder()
+        Message push = Message.builder()
                 .type(MSG_TYPE_CHAT)
                 .chatType(ChatType.GROUP.code())
                 .groupId(saved.getGroupId())
@@ -159,10 +159,10 @@ public class ChatHandler extends TextWebSocketHandler {
     /**
      * 私聊：落库后，只推送给目标用户（同时回声给发送者，保证发送端正常渲染）。
      */
-    private void handlePrivateChat(Long userId, WsMessage req) throws Exception {
+    private void handlePrivateChat(Long userId, Message req) throws Exception {
         PrivateMessage saved = privateMessageService.savePrivateMessage(userId, req.toUserId(), req.content());
 
-        WsMessage push = WsMessage.builder()
+        Message push = Message.builder()
                 .type(MSG_TYPE_CHAT)
                 .chatType(ChatType.USER.code())
                 .toUserId(saved.getToUserId())
@@ -196,7 +196,7 @@ public class ChatHandler extends TextWebSocketHandler {
             return;
         }
         try {
-            WsMessage pong = WsMessage.builder().type(MSG_TYPE_PONG).build();
+            Message pong = Message.builder().type(MSG_TYPE_PONG).build();
             session.sendMessage(new TextMessage(objectMapper.writeValueAsString(pong)));
         } catch (Exception e) {
             log.warn("发送 PONG 失败", e);
@@ -229,7 +229,7 @@ public class ChatHandler extends TextWebSocketHandler {
             return;
         }
         try {
-            WsMessage error = WsMessage.builder().type("ERROR").data(msg).build();
+            Message error = Message.builder().type("ERROR").data(msg).build();
             session.sendMessage(new TextMessage(objectMapper.writeValueAsString(error)));
         } catch (Exception e) {
             log.warn("发送错误消息失败", e);

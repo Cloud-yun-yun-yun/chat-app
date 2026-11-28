@@ -1,4 +1,4 @@
-package com.yun.collab.modules.WebSocketChat.model;
+package com.yun.collab.common.model;
 
 /**
  * WebSocket 会话类型

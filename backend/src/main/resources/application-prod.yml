@@ -10,3 +10,15 @@ spring:
   rabbitmq:
     host: rabbitmq
     port: 5672
+    username: ${RABBITMQ_USER:chat_app}
+    password: ${RABBITMQ_PASSWORD:123456}
+    virtual-host: ${RABBITMQ_VHOST:/chat}
+    listener:
+      simple:
+        # 消费失败重试上限：不无限 requeue，耗尽后 reject，消息进入死信队列
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1000
+          multiplier: 2.0
+          max-interval: 10000

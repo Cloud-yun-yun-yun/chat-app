@@ -3,6 +3,7 @@ package com.yun.collab.modules.friend.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.github.houbb.sensitive.word.core.SensitiveWordHelper;
+import com.yun.collab.common.config.RabbitMQConfig;
 import com.yun.collab.common.context.BaseContext;
 import com.yun.collab.common.hadndler.BusinessException;
 import com.yun.collab.modules.friend.dao.FriendMapper;
@@ -14,6 +15,7 @@ import com.yun.collab.modules.user.model.User;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -25,6 +27,8 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
     private final UserMapper userMapper;
 
     private final FriendMapper friendMapper;
+
+    private final RabbitTemplate rabbitTemplate;
 
     /**
      * 私聊历史消息：仅好友之间可查看，按时间正序返回
@@ -53,7 +57,7 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
         return count != null && count > 0;
     }
 
-    public PrivateMessage savePrivateMessage(Long fromUserId, Long toUserId, String content) {
+    public void validatePrivateMessage(Long fromUserId, Long toUserId, String content) {
         if (toUserId == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "缺少目标用户");
         }
@@ -66,6 +70,10 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
         if (SensitiveWordHelper.contains(content)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "消息包含违规词汇");
         }
+    }
+
+    public PrivateMessage savePrivateMessage(Long fromUserId, Long toUserId, String content) {
+        validatePrivateMessage(fromUserId, toUserId, content);
 
         PrivateMessage message = PrivateMessage.builder()
                 .fromUserId(fromUserId)
@@ -76,6 +84,15 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
                 .build();
         save(message);
         return message;
+    }
+
+    /**
+     * 发送私聊：写路径上完成校验与落库，把已保存的消息发布到队列，由消费者负责推送。
+     */
+    public PrivateMessage sendPrivateMessage(Long fromUserId, Long toUserId, String content) {
+        PrivateMessage saved = savePrivateMessage(fromUserId, toUserId, content);
+        rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_USER, saved);
+        return saved;
     }
 
     private String lookupNickname(Long userId) {

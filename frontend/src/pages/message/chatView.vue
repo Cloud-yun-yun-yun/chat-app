@@ -1,8 +1,8 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, nextTick } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
-import { getGroupMessages, getUserBriefs, getCurrentUser } from '../../api/bussiness.js'
-import {onMessage, send } from "../../utils/ws";
+import { getGroupMessages, getUserBriefs, getCurrentUser, sendGroupMessage } from '../../api/bussiness.js'
+import { onMessage } from '../../utils/ws'
 
 const groupId = ref('')
 const groupName = ref('')
@@ -12,6 +12,7 @@ const scrollBottomId = ref('') // 用于 scroll-into-view 滚动到底部
 const usersMap = ref({}) // userId -> { nickname, avatar }
 let currentUserId = null
 let unsubscribe = null
+let tempSeq = 0
 
 const pad = (n) => (n < 10 ? '0' + n : '' + n)
 
@@ -62,10 +63,15 @@ const toViewItem = (raw) => {
 }
 
 // 滚动到底部：绑定最后一条消息 id，触发 scroll-into-view
+// 先清空再在 nextTick 后赋值：保证新节点已渲染（否则滚动落空），且同一 id 也能重复触发
 const scrollToBottom = () => {
   if (messages.value.length === 0) return
   const last = messages.value[messages.value.length - 1]
-  scrollBottomId.value = 'msg-' + last.id
+  const target = 'msg-' + last.id
+  scrollBottomId.value = ''
+  nextTick(() => {
+    scrollBottomId.value = target
+  })
 }
 
 // 拉取历史消息
@@ -92,12 +98,14 @@ const loadCurrentUser = async () => {
 
 // 订阅当前群聊实时消息
 const bindRealtime = () => {
-  // 订阅当前群聊实时消息，收到新消息时刷新消息列表
-  unsubscribe = onMessage( async (raw) => {
-    if (!raw || raw.data == null) return
-    await fillUsers([raw.data])
-    const msg = toViewItem(raw.data)
-    messages.value.push(msg)
+  unsubscribe = onMessage(async (raw) => {
+    if (!raw || raw.type !== 'CHAT' || raw.chatType !== 'GROUP') return
+    const data = raw.data
+    if (!data || data.content == null) return
+    if (Number(data.groupId) !== Number(groupId.value)) return
+    // 自己发的消息不收（乐观更新已插入本地列表），这里只会是其他成员的消息
+    await fillUsers([data])
+    messages.value.push(toViewItem(data))
     scrollToBottom()
   })
 }
@@ -117,23 +125,35 @@ const openGroupDetail = () => {
   })
 }
 
-// 发送消息
+// 发送消息：HTTP 入队 + 本地乐观更新，服务器确认后校正为真实记录
 const handleSend = async () => {
   const content = (inputValue.value || '').trim()
   if (!content) {
     uni.showToast({ title: '消息不能为空', icon: 'none' })
     return
   }
+  inputValue.value = ''
+  // 乐观更新：先把消息插入本地列表，HTTP 响应回来后再原位替换成完整记录
+  const tempId = 'tmp-' + Date.now() + '-' + tempSeq++
+  messages.value.push({
+    id: tempId,
+    mine: true,
+    nickname: '我',
+    avatar: '',
+    senderId: currentUserId,
+    content,
+    time: formatTime(new Date().toISOString()),
+  })
+  scrollToBottom()
   try {
-    console.log(content)
-    send({
-      type: 'CHAT',
-      chatType: 'GROUP',
-      groupId: Number(groupId.value),
-      content,
-    })
-    inputValue.value = ''
+    const saved = await sendGroupMessage(groupId.value, content)
+    await fillUsers([saved])
+    const idx = messages.value.findIndex((m) => m.id === tempId)
+    if (idx >= 0) messages.value.splice(idx, 1, toViewItem(saved))
+    // 临时记录替换为真实记录后重新滚到底部（此时 DOM 已更新，且 id 已变化）
+    scrollToBottom()
   } catch (e) {
+    messages.value = messages.value.filter((m) => m.id !== tempId)
     uni.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
   }
 }

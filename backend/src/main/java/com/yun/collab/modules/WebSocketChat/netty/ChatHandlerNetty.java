@@ -1,12 +1,8 @@
 package com.yun.collab.modules.WebSocketChat.netty;
 
 import com.yun.collab.common.hadndler.BusinessException;
-import com.yun.collab.modules.WebSocketChat.model.ChatType;
-import com.yun.collab.modules.WebSocketChat.model.WsMessage;
-import com.yun.collab.modules.friend.model.PrivateMessage;
-import com.yun.collab.modules.friend.service.PrivateMessageService;
-import com.yun.collab.modules.group.model.GroupMessage;
-import com.yun.collab.modules.group.service.GroupMessageService;
+import com.yun.collab.common.model.ChatType;
+import com.yun.collab.common.model.Message;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
@@ -17,13 +13,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Collection;
-import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 
 @Slf4j
 @RequiredArgsConstructor
-public class ChatHandlerNetty extends SimpleChannelInboundHandler<WsMessage> {
+public class ChatHandlerNetty extends SimpleChannelInboundHandler<Message> {
     public static final String USER_ID = "USER_ID";
     public static final String REGISTERED = "WS_REGISTERED";
     public static final String TOKEN_PREFIX = "login:token:";
@@ -36,18 +31,15 @@ public class ChatHandlerNetty extends SimpleChannelInboundHandler<WsMessage> {
     private static final AttributeKey<Boolean> REGISTERED_KEY = AttributeKey.valueOf(REGISTERED);
     private static final ConcurrentHashMap<Long, Channel> CHANNELS = new ConcurrentHashMap<>();
 
-    private final GroupMessageService groupMessageService;
-    private final PrivateMessageService privateMessageService;
-
     @Override
-    protected void channelRead0(ChannelHandlerContext ctx, WsMessage req) {
+    protected void channelRead0(ChannelHandlerContext ctx, Message req) {
         Channel ch = ctx.channel();
         registerOnce(ch);
         Long userId = ch.attr(USER_ID_KEY).get();
         if (userId == null) { ch.close(); return; }
 
         if (MSG_TYPE_PING.equals(req.type())) {
-            send(ctx, WsMessage.builder().type(MSG_TYPE_PONG).build());
+            send(ctx, Message.builder().type(MSG_TYPE_PONG).build());
             return;
         }
         if (!MSG_TYPE_CHAT.equals(req.type())) {
@@ -61,8 +53,8 @@ public class ChatHandlerNetty extends SimpleChannelInboundHandler<WsMessage> {
         }
         try{
             switch (chatType) {
-                case GROUP -> handleGroupChat(userId, req);
-                case USER -> handlePrivateChat(userId, req);
+                case USER -> sendError(ctx, "私聊消息请通过 HTTP 接口发送");
+                case GROUP -> sendError(ctx, "群聊消息请通过 HTTP 接口发送");
                 case NOTICE -> sendError(ctx, "通知由服务端推送，无需客户端发送");
             }
         } catch (BusinessException e) {
@@ -109,45 +101,21 @@ public class ChatHandlerNetty extends SimpleChannelInboundHandler<WsMessage> {
         log.info("用户 {} 上线，当前在线 {} 人", userId, CHANNELS.size());
     }
 
-    private void send(ChannelHandlerContext ctx, WsMessage msg){
+    private void send(ChannelHandlerContext ctx, Message msg){
         Channel ch = ctx.channel();
         if(ch.isActive()) ch.writeAndFlush(msg);
     }
 
     private void sendError(ChannelHandlerContext ctx, String msg) {
-        send(ctx, WsMessage.builder().type("ERROR").data(msg).build());
+        send(ctx, Message.builder().type("ERROR").data(msg).build());
     }
 
-    private void handleGroupChat(Long userId, WsMessage req) throws Exception{
-        GroupMessage saved = groupMessageService.saveGroupMessage(userId, req.groupId(), req.content());
-        WsMessage push = WsMessage.builder()
-                .type(MSG_TYPE_CHAT)
-                .chatType(ChatType.GROUP.code())
-                .groupId(saved.getGroupId())
-                .data(saved)
-                .build();
-        List<Long> memberIds = groupMessageService.listMemberIds(saved.getGroupId());
-        pushToUsers(memberIds, push);
-    }
-
-    private void handlePrivateChat(Long userId, WsMessage req) throws Exception {
-        PrivateMessage saved = privateMessageService.savePrivateMessage(userId, req.toUserId(), req.content());
-        WsMessage push = WsMessage.builder()
-                .type(MSG_TYPE_CHAT)
-                .chatType(ChatType.USER.code())
-                .toUserId(saved.getToUserId())
-                .data(saved)
-                .build();
-        pushToUser(userId, push);
-        pushToUser(saved.getToUserId(), push);
-    }
-
-    public static void pushToUsers(Collection<Long> userIds, WsMessage msg) {
+    public static void pushToUsers(Collection<Long> userIds, Message msg) {
         if (userIds == null) return;
         for (Long userId : userIds) pushToUser(userId, msg);
     }
 
-    public static void pushToUser(Long userId, WsMessage msg){
+    public static void pushToUser(Long userId, Message msg){
         if (userId == null) return;
         Channel ch = CHANNELS.get(userId);
         if (ch!=null && ch.isActive()){

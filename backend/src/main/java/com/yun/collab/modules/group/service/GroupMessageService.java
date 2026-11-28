@@ -3,6 +3,7 @@ package com.yun.collab.modules.group.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.github.houbb.sensitive.word.core.SensitiveWordHelper;
+import com.yun.collab.common.config.RabbitMQConfig;
 import com.yun.collab.common.context.BaseContext;
 import com.yun.collab.common.hadndler.BusinessException;
 import com.yun.collab.modules.group.dao.GroupMemberMapper;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -29,6 +31,8 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
     private final GroupMemberMapper groupMemberMapper;
 
     private final UserMapper userMapper;
+
+    private final RabbitTemplate rabbitTemplate;
 
     public List<GroupMessage> history(Long groupId) {
         Long userId = BaseContext.getCurrentId();
@@ -62,6 +66,15 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
                 .build();
         save(message);
         return message;
+    }
+
+    /**
+     * 发送群聊消息：写路径上完成校验与落库，把已保存的消息发布到队列，由消费者推送给群成员。
+     */
+    public GroupMessage sendGroupMessage(Long userId, Long groupId, String content) {
+        GroupMessage saved = saveGroupMessage(userId, groupId, content);
+        rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_GROUP, saved);
+        return saved;
     }
 
     /**

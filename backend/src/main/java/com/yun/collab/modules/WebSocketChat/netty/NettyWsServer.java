@@ -2,8 +2,6 @@ package com.yun.collab.modules.WebSocketChat.netty;
 
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.yun.collab.modules.friend.service.PrivateMessageService;
-import com.yun.collab.modules.group.service.GroupMessageService;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -36,8 +34,6 @@ public class NettyWsServer {
 
     private final ObjectMapper objectMapper;
     private final StringRedisTemplate redisTemplate;
-    private final GroupMessageService groupMessageService;
-    private final PrivateMessageService privateMessageService;
 
     private EventLoopGroup bossGroup;
     private EventLoopGroup workGroup;
@@ -67,7 +63,7 @@ public class NettyWsServer {
                         p.addLast(new WebSocketServerProtocolHandler("/ws/chat", true));
                         p.addLast(new WsMessageDecoder(objectMapper));
                         p.addLast(new WsMessageEncoder(objectMapper));
-                        p.addLast(bizGroup, new ChatHandlerNetty(groupMessageService, privateMessageService));
+                        p.addLast(bizGroup, new ChatHandlerNetty());
                     }
                 })
                 .option(ChannelOption.SO_BACKLOG, 128)

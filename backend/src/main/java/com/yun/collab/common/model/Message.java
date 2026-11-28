@@ -1,11 +1,12 @@
-package com.yun.collab.modules.WebSocketChat.model;
+package com.yun.collab.common.model;
 
 import lombok.Builder;
 
 @Builder
-public record WsMessage(
+public record Message(
         String type,
         String chatType,
+        Long senderId,
         Long groupId,
         Long toUserId,
         String content,

@@ -1,6 +1,6 @@
 package com.yun.collab.modules.user;
 
-import com.yun.collab.common.result.Result;
+import com.yun.collab.common.model.Result;
 import com.yun.collab.modules.user.model.LogoutDTO;
 import com.yun.collab.modules.user.model.SmsCodeDTO;
 import com.yun.collab.modules.user.model.SmsLoginDTO;

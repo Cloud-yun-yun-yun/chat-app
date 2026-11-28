@@ -1,8 +1,8 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, nextTick } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
-import { getPrivateMessages, getCurrentUser, removeFriend } from '../../api/bussiness.js'
-import { onMessage, send } from '../../utils/ws.js'
+import { getPrivateMessages, getCurrentUser, removeFriend, sendPrivateMessage } from '../../api/bussiness.js'
+import { onMessage } from '../../utils/ws.js'
 
 const friendId = ref('')
 const friendName = ref('好友')
@@ -12,6 +12,7 @@ const messages = ref([])
 const scrollBottomId = ref('') // 用于 scroll-into-view 滚动到底部
 let currentUserId = null
 let unsubscribe = null
+let tempSeq = 0
 
 const pad = (n) => (n < 10 ? '0' + n : '' + n)
 
@@ -44,10 +45,15 @@ const toViewItem = (raw) => {
 }
 
 // 滚动到底部：绑定最后一条消息 id，触发 scroll-into-view
+// 先清空再在 nextTick 后赋值：保证新节点已渲染（否则滚动落空），且同一 id 也能重复触发
 const scrollToBottom = () => {
   if (messages.value.length === 0) return
   const last = messages.value[messages.value.length - 1]
-  scrollBottomId.value = 'msg-' + last.id
+  const target = 'msg-' + last.id
+  scrollBottomId.value = ''
+  nextTick(() => {
+    scrollBottomId.value = target
+  })
 }
 
 // 拉取私聊历史
@@ -84,6 +90,7 @@ const bindRealtime = () => {
         (fromId === currentUserId && toId === fId) ||
         (fromId === fId && toId === currentUserId)
     if (!relevant) return
+    // 只可能是好友发来的消息（自己不收回显），直接追加到列表
     messages.value.push(toViewItem(data))
     scrollToBottom()
   })
@@ -97,22 +104,32 @@ const goBack = () => {
   uni.navigateBack()
 }
 
-// 发送消息
+// 发送消息：HTTP 入队 + 本地乐观更新，服务器确认后校正为真实记录
 const handleSend = async () => {
   const content = (inputValue.value || '').trim()
   if (!content) {
     uni.showToast({ title: '消息不能为空', icon: 'none' })
     return
   }
+  inputValue.value = ''
+  // 乐观更新：本地先行插入，失败再回滚；HTTP 响应只用来带真实 id 原位回写
+  const tempId = 'tmp-' + Date.now() + '-' + tempSeq++
+  const optimistic = {
+    id: tempId,
+    mine: true,
+    content,
+    time: formatTime(new Date().toISOString()),
+  }
+  messages.value.push(optimistic)
+  scrollToBottom()
   try {
-    send({
-      type: 'CHAT',
-      chatType: 'USER',
-      toUserId: Number(friendId.value),
-      content,
-    })
-    inputValue.value = ''
+    const saved = await sendPrivateMessage(Number(friendId.value), content)
+    const idx = messages.value.findIndex((m) => m.id === tempId)
+    if (idx >= 0) messages.value.splice(idx, 1, toViewItem(saved))
+    // 临时记录替换为真实记录后重新滚到底部（此时 DOM 已更新，且 id 已变化）
+    scrollToBottom()
   } catch (e) {
+    messages.value = messages.value.filter((m) => m.id !== tempId)
     uni.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
   }
 }

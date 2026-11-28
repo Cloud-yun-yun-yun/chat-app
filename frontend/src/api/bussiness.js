@@ -52,6 +52,10 @@ export const getMyGroups = () =>
 export const getGroupMessages = (groupId) =>
   request({ url: `/api/group/${groupId}/messages` })
 
+// 发送群聊消息：HTTP 入队，由 MQ 消费者推送给除发送者外的群成员
+export const sendGroupMessage = (groupId, content) =>
+  request({ url: '/api/group/send', method: 'POST', data: { groupId, content } })
+
 // 群聊详情（成员列表 / 邀请码 / 我的昵称）
 export const getGroupDetail = (groupId) =>
   request({ url: `/api/group/${groupId}/detail` })
@@ -89,3 +93,7 @@ export const removeFriend = (friendId) =>
 // 私聊历史消息
 export const getPrivateMessages = (friendId) =>
   request({ url: `/api/friend/${friendId}/messages` })
+
+// 发送私聊消息：HTTP 入队，由 MQ 消费者推送给收发双方
+export const sendPrivateMessage = (toUserId, content) =>
+  request({ url: '/api/friend/send', method: 'POST', data: { toUserId, content } })

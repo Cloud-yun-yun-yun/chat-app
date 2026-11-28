@@ -1,6 +1,8 @@
 package com.yun.collab.modules.friend;
 
-import com.yun.collab.common.result.Result;
+import com.yun.collab.common.context.BaseContext;
+import com.yun.collab.common.model.Message;
+import com.yun.collab.common.model.Result;
 import com.yun.collab.modules.friend.model.FriendRequestVO;
 import com.yun.collab.modules.friend.model.FriendSearchVO;
 import com.yun.collab.modules.friend.model.FriendVO;
@@ -62,5 +64,11 @@ public class FriendController {
     @GetMapping("/{friendId}/messages")
     public Result<List<PrivateMessage>> privateMessages(@PathVariable Long friendId) {
         return Result.success(privateMessageService.history(friendId));
+    }
+
+    @PostMapping("/send")
+    public Result<PrivateMessage> sendMessage(@RequestBody Message message) {
+        Long userId = BaseContext.getCurrentId();
+        return Result.success(privateMessageService.sendPrivateMessage(userId, message.toUserId(), message.content()));
     }
 }

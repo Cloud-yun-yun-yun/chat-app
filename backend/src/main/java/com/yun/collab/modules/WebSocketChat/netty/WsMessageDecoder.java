@@ -1,7 +1,7 @@
 package com.yun.collab.modules.WebSocketChat.netty;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.yun.collab.modules.WebSocketChat.model.WsMessage;
+import com.yun.collab.common.model.Message;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.MessageToMessageDecoder;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
@@ -19,10 +19,10 @@ public class WsMessageDecoder extends MessageToMessageDecoder<TextWebSocketFrame
     @Override
     protected void decode(ChannelHandlerContext ctx, TextWebSocketFrame frame, List<Object> out) {
         try{
-            out.add(objectMapper.readValue(frame.text(), WsMessage.class));
+            out.add(objectMapper.readValue(frame.text(), Message.class));
         } catch (Exception e){
             log.warn("WS 消息格式错误: {}", frame.text(), e);
-            ctx.writeAndFlush(WsMessage.builder().type("ERROR").data("消息格式错误").build());
+            ctx.writeAndFlush(Message.builder().type("ERROR").data("消息格式错误").build());
         }
     }
 

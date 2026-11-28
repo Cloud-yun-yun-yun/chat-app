@@ -1,7 +1,9 @@
 package com.yun.collab.modules.group;
 
 
-import com.yun.collab.common.result.Result;
+import com.yun.collab.common.context.BaseContext;
+import com.yun.collab.common.model.Message;
+import com.yun.collab.common.model.Result;
 import com.yun.collab.modules.group.model.GroupDetailVO;
 import com.yun.collab.modules.group.model.GroupInfoDTO;
 import com.yun.collab.modules.group.model.GroupInfoVO;
@@ -60,6 +62,12 @@ public class GroupController {
     @GetMapping("/{groupId}/messages")
     public Result<List<GroupMessage>> groupMessages(@PathVariable Long groupId) {
         return Result.success(groupMessageService.history(groupId));
+    }
+
+    @PostMapping("/send")
+    public Result<GroupMessage> sendMessage(@RequestBody Message message) {
+        Long userId = BaseContext.getCurrentId();
+        return Result.success(groupMessageService.sendGroupMessage(userId, message.groupId(), message.content()));
     }
 
     @GetMapping("/{groupId}/detail")
