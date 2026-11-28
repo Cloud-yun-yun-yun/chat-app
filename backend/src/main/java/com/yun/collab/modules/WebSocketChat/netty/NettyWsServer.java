@@ -63,7 +63,8 @@ public class NettyWsServer {
                         p.addLast(new HttpObjectAggregator(6535));
                         p.addLast(new ChunkedWriteHandler());
                         p.addLast(new WsAuthHandler(redisTemplate));
-                        p.addLast(new WebSocketServerProtocolHandler("/ws/chat"));
+                        // checkStartsWith=true: 路径前缀匹配，兼容 /ws/chat?token=xxx 这类带查询参数的握手请求
+                        p.addLast(new WebSocketServerProtocolHandler("/ws/chat", true));
                         p.addLast(new WsMessageDecoder(objectMapper));
                         p.addLast(new WsMessageEncoder(objectMapper));
                         p.addLast(bizGroup, new ChatHandlerNetty(groupMessageService, privateMessageService));

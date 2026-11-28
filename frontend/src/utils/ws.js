@@ -28,7 +28,7 @@ export function connect() {
         // 关键：H5 平台上 uni.connectSocket 只有传入 success/complete 回调才返回 SocketTask，
         // 否则返回 Promise，导致 onOpen/onClose 等事件无法注册（连接虽建、心跳不发、消息被拦）。
         task = uni.connectSocket({
-            url: `ws://localhost:8081/ws/chat?token=${token}`, // 开发环境直连后端
+            url: `ws://localhost:8878/ws/chat?token=${token}`, // 开发环境直连后端
             complete: () => {},
         })
     } catch (e) {
