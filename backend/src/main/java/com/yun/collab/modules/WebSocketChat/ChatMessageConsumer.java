@@ -8,6 +8,7 @@ import com.yun.collab.modules.friend.model.PrivateMessage;
 import com.yun.collab.modules.group.model.GroupMessage;
 import com.yun.collab.modules.group.service.GroupMessageService;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -19,6 +20,8 @@ import org.springframework.stereotype.Component;
 public class ChatMessageConsumer {
 
     private final GroupMessageService groupMessageService;
+    /** Spring WebSocket 推送栈：websocket.spring.enable=true 时才注入，默认关闭则跳过该栈的推送 */
+    private final Optional<ChatHandler> springWsHandler;
 
     @RabbitListener(queues = RabbitMQConfig.QUEUE_USER)
     public void onPrivateMessage(PrivateMessage saved) {
@@ -32,6 +35,7 @@ public class ChatMessageConsumer {
                 .build();
         // 只推接收方；发送方已在前端本地乐观更新（刷新页面时按历史消息重新拉取）
         ChatHandlerNetty.pushToUser(saved.getToUserId(), push);
+        springWsHandler.ifPresent(h -> h.pushToUser(saved.getToUserId(), push));
     }
 
     @RabbitListener(queues = RabbitMQConfig.QUEUE_GROUP)
@@ -52,5 +56,6 @@ public class ChatMessageConsumer {
                 .filter(id -> !id.equals(senderId))
                 .toList();
         ChatHandlerNetty.pushToUsers(memberIds, push);
+        springWsHandler.ifPresent(h -> h.pushToUsers(memberIds, push));
     }
 }

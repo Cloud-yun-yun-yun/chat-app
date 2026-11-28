@@ -97,17 +97,11 @@ onLoad(() => {
             :key="'r-' + item.requestId"
             class="req-item"
         >
-          <view class="req-avatar">
-            <image
-                v-if="item.direction === 'OUT' ? item.toAvatar : item.fromAvatar"
-                class="avatar-img"
-                :src="item.direction === 'OUT' ? item.toAvatar : item.fromAvatar"
-                mode="aspectFill"
-            />
-            <text v-else class="avatar-text">{{
-                ((item.direction === 'OUT' ? item.toName : item.fromName) || '?')[0]
-              }}</text>
-          </view>
+          <avatar
+              :avatar="item.direction === 'OUT' ? item.toAvatar : item.fromAvatar"
+              :nickname="item.direction === 'OUT' ? item.toName : item.fromName"
+              :size="88"
+          />
           <view class="req-main">
             <view class="req-name-row">
               <text class="req-name">{{
@@ -208,27 +202,6 @@ onLoad(() => {
   padding: 24rpx;
   margin-bottom: 20rpx;
 }
-.req-avatar {
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 50%;
-  background-color: #dce9ff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.avatar-img {
-  width: 100%;
-  height: 100%;
-}
-.avatar-text {
-  font-size: 32rpx;
-  color: #007aff;
-  font-weight: bold;
-}
-
 .req-main {
   flex: 1;
   margin-left: 20rpx;

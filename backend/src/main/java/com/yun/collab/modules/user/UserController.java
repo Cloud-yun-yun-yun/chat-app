@@ -15,7 +15,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api")
@@ -54,5 +56,14 @@ public class UserController {
     public Result<Void> updateCurrentUser(@RequestBody UpdateUserDTO dto) {
         userService.updateCurrentUser(dto);
         return Result.success();
+    }
+
+    /**
+     * 上传头像并落库：文件先交给对象存储模块通用能力保存，再把回显路径写进用户表。
+     * 返回值为可直接用作 <image> src 的同源路径（/files/avatar/{userId}/xxxx.jpg）。
+     */
+    @PostMapping("/msg/avatar")
+    public Result<String> uploadAvatar(@RequestParam("file") MultipartFile file) {
+        return Result.success(userService.updateAvatar(file));
     }
 }

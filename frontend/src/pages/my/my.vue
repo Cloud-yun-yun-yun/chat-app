@@ -85,10 +85,7 @@ onShow(() => {
   <view class="my-page">
     <!-- 已登录：居中展示头像和昵称 -->
     <view v-if="userInfo" class="center-box logged-in-box">
-      <view class="avatar">
-        <image v-if="userInfo.avatar" class="avatar-img" :src="userInfo.avatar" mode="aspectFill" />
-        <text v-else class="avatar-text">{{ userInfo.nickname ? userInfo.nickname[0] : '我' }}</text>
-      </view>
+      <avatar ring :user="userInfo" :size="160" />
       <text class="nickname">{{ userInfo.nickname }}</text>
       <view class="button">
         <button class="update" @click="update">修改信息</button>
@@ -159,30 +156,6 @@ onShow(() => {
 .logged-in-box {
   justify-content: center;
   padding-top: 30vh;
-}
-
-.avatar {
-  width: 160rpx;
-  height: 160rpx;
-  border-radius: 50%;
-  background-color: #dce9ff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border: 4rpx solid #ffffff;
-  box-shadow: 0 6rpx 20rpx rgba(0, 122, 255, 0.15);
-}
-
-.avatar-img {
-  width: 100%;
-  height: 100%;
-}
-
-.avatar-text {
-  font-size: 64rpx;
-  color: #007aff;
-  font-weight: bold;
 }
 
 .nickname {

@@ -360,15 +360,7 @@ onShow(() => {
           class="page-content"
           @click="openChat(item)"
       >
-        <view class="message-avatar">
-          <image
-              v-if="item.avatar"
-              class="avatar-img"
-              :src="item.avatar"
-              mode="aspectFill"
-          />
-          <text v-else class="avatar-text">{{ (item.nickname || '?')[0] }}</text>
-        </view>
+        <avatar :user="item" :size="88" />
 
         <view class="message-main">
           <view class="nickname-row">
@@ -394,15 +386,7 @@ onShow(() => {
           :key="friend.friendId"
           class="page-content friend-row"
       >
-        <view class="message-avatar" @click="openFriendChat(friend)">
-          <image
-              v-if="friend.avatar"
-              class="avatar-img"
-              :src="friend.avatar"
-              mode="aspectFill"
-          />
-          <text v-else class="avatar-text">{{ (friend.nickname || '?')[0] }}</text>
-        </view>
+        <avatar :user="friend" :size="88" @click="openFriendChat(friend)" />
 
         <view class="message-main" @click="openFriendChat(friend)">
           <text class="message-nickname">{{ friend.nickname }}</text>
@@ -454,15 +438,7 @@ onShow(() => {
 
         <template v-if="searchResult">
           <view class="search-result">
-            <view class="search-avatar">
-              <image
-                  v-if="searchResult.avatar"
-                  class="avatar-img"
-                  :src="searchResult.avatar"
-                  mode="aspectFill"
-              />
-              <text v-else class="avatar-text">{{ (searchResult.nickname || '?')[0] }}</text>
-            </view>
+            <avatar :user="searchResult" :size="88" />
             <view class="search-main">
               <text class="search-name">{{ searchResult.nickname }}</text>
               <view class="search-status">
@@ -632,31 +608,6 @@ onShow(() => {
   border-bottom: 1rpx solid #e8e8e8; /* 上下的细分割线 */
 }
 
-/* 头像：圆形 */
-.message-avatar {
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 50%;
-  background-color: #dce9ff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.avatar-img {
-  width: 100%;
-  height: 100%;
-}
-
-.avatar-text {
-  font-size: 34rpx;
-  color: #007aff;
-  font-weight: bold;
-}
-
-/* 中间：昵称 + 最新消息，间隔 10px */
 .message-main {
   flex: 1;
   margin-left: 20rpx; /* 头像右侧间隔约10px */
@@ -797,17 +748,6 @@ onShow(() => {
   padding: 24rpx;
   background-color: #f8f9fa;
   border-radius: 16rpx;
-}
-.search-avatar {
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 50%;
-  background-color: #dce9ff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  flex-shrink: 0;
 }
 .search-main {
   flex: 1;

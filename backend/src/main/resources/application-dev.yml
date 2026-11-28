@@ -26,3 +26,7 @@ spring:
 mybatis-plus:
   configuration:
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
+minio:
+  storage:
+    endpoint: http://localhost:9000

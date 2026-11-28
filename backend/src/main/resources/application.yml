@@ -4,6 +4,8 @@ server:
 websocket:
   enable: true
   port: 8878
+  spring:
+    enable: false # Spring WebSocket 推送栈（可选）默认关闭，保持纯 Netty 链路；置 true 时消费者同时推给两套栈
 
 spring:
   application:
@@ -27,3 +29,11 @@ logging:
     root: info
     org.mybatis: warn
     org.mybatis.spring: warn
+
+minio:
+  storage:
+    access-key: ${MINIO_ACCESSKEY}
+    secret-key: ${MINIO_SECRETKEY}
+    bucket: chat-app
+    region: us-east-1
+    auto-create-bucket: true

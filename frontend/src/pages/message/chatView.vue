@@ -198,43 +198,13 @@ onUnload(() => {
       <view v-if="messages.length === 0" class="empty-tip">
         <text>暂无消息，来打个招呼吧~</text>
       </view>
-      <template v-for="msg in messages" :key="msg.id">
-        <!-- 自己发的：右侧蓝色气泡 -->
-        <view
-            v-if="msg.mine"
-            :id="'msg-' + msg.id"
-            class="msg-row msg-row-right"
-        >
-          <view class="msg-main">
-            <view class="msg-bubble bubble-mine">
-              <text class="msg-content">{{ msg.content }}</text>
-            </view>
-            <text class="msg-time">{{ msg.time }}</text>
-          </view>
-          <view class="msg-avatar">
-            <image v-if="msg.avatar" class="avatar-img" :src="msg.avatar" mode="aspectFill"/>
-            <text v-else class="avatar-text">{{ msg.nickname[0] }}</text>
-          </view>
-        </view>
-        <!-- 别人发的：左侧白色气泡 + 昵称 -->
-        <view
-            v-else
-            :id="'msg-' + msg.id"
-            class="msg-row msg-row-left"
-        >
-          <view class="msg-avatar">
-            <image v-if="msg.avatar" class="avatar-img" :src="msg.avatar" mode="aspectFill"/>
-            <text v-else class="avatar-text">{{ msg.nickname[0] }}</text>
-          </view>
-          <view class="msg-main">
-            <text class="msg-nickname">{{ msg.nickname }}</text>
-            <view class="msg-bubble bubble-other">
-              <text class="msg-content">{{ msg.content }}</text>
-            </view>
-            <text class="msg-time">{{ msg.time }}</text>
-          </view>
-        </view>
-      </template>
+      <message-bubble
+        v-for="msg in messages"
+        :key="msg.id"
+        :id="'msg-' + msg.id"
+        :msg="msg"
+        :show-nickname="true"
+    />
     </scroll-view>
 
     <view class="chat-view-foot">
@@ -309,86 +279,6 @@ onUnload(() => {
 .empty-tip text {
   font-size: 26rpx;
   color: #999999;
-}
-
-/* ---- 消息行 ---- */
-.msg-row {
-  display: flex;
-  align-items: flex-start;
-  margin-bottom: 20rpx;
-}
-
-/* 我方消息：整行靠右，DOM 顺序为 [气泡, 头像]，因此气泡在左、头像在最右 */
-.msg-row-right {
-  justify-content: flex-end;
-}
-
-.msg-avatar {
-  width: 76rpx;
-  height: 76rpx;
-  border-radius: 50%;
-  background-color: #dce9ff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.avatar-img {
-  width: 100%;
-  height: 100%;
-}
-.avatar-text {
-  font-size: 30rpx;
-  color: #007aff;
-  font-weight: bold;
-}
-
-.msg-main {
-  display: flex;
-  flex-direction: column;
-  max-width: 70%;
-  margin: 0 16rpx;
-}
-
-.msg-row-right .msg-main {
-  align-items: flex-end;
-}
-
-.msg-nickname {
-  font-size: 22rpx;
-  color: #999999;
-  margin-bottom: 6rpx;
-}
-
-.msg-bubble {
-  border-radius: 12rpx;
-  padding: 16rpx 20rpx;
-}
-.bubble-mine {
-  background-color: #007aff;
-}
-.bubble-other {
-  background-color: #ffffff;
-  border: 1rpx solid #eeeeee;
-}
-.msg-content {
-  font-size: 30rpx;
-  color: #333333;
-  word-break: break-all;
-}
-.bubble-mine .msg-content {
-  color: #ffffff;
-}
-
-.msg-time {
-  font-size: 22rpx;
-  color: #bbbbbb;
-  margin-top: 6rpx;
-}
-.msg-row-right .msg-time {
-  align-self: flex-end;
-  text-align: right;
 }
 
 .chat-view-foot {

@@ -32,4 +32,8 @@ public class BusinessException extends RuntimeException {
         this.httpStatus = httpStatus;
         this.code = code;
     }
+
+    public BusinessException(HttpStatus httpStatus, String message, Throwable cause) {
+        this(httpStatus, httpStatus.value(), message, cause);
+    }
 }

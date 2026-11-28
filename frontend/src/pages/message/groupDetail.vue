@@ -163,15 +163,7 @@ onLoad((query) => {
                 :key="member.userId"
                 class="member-item"
             >
-              <view class="member-avatar">
-                <image
-                    v-if="member.avatar"
-                    class="avatar-img"
-                    :src="member.avatar"
-                    mode="aspectFill"
-                />
-                <text v-else class="avatar-text">{{ (member.nickname || '?')[0] }}</text>
-              </view>
+              <avatar :user="member" :size="88" />
               <view class="member-nickname-wrap">
                 <text class="member-nickname">{{ member.groupNickname || member.nickname }}</text>
                 <text v-if="member.me" class="badge badge-me">我</text>
@@ -342,26 +334,6 @@ onLoad((query) => {
   display: flex;
   align-items: center;
   padding: 14rpx 0;
-}
-.member-avatar {
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 50%;
-  background-color: #dce9ff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.avatar-img {
-  width: 100%;
-  height: 100%;
-}
-.avatar-text {
-  font-size: 32rpx;
-  color: #007aff;
-  font-weight: bold;
 }
 .member-nickname-wrap {
   margin-left: 20rpx;

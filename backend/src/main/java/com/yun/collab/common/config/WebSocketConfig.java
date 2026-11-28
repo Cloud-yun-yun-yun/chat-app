@@ -4,6 +4,7 @@ package com.yun.collab.common.config;
 import com.yun.collab.common.interceptor.WsAuthHandshakeInterceptor;
 import com.yun.collab.modules.WebSocketChat.ChatHandler;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
@@ -11,6 +12,7 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 
 @Configuration
 @EnableWebSocket
+@ConditionalOnProperty(prefix = "websocket.spring", name = "enable", havingValue = "true", matchIfMissing = false)
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketConfigurer {
 

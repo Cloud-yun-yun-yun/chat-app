@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.yun.collab.common.context.BaseContext;
 import com.yun.collab.common.hadndler.BusinessException;
+import com.yun.collab.modules.objectStorge.service.ObjectStorageService;
 import com.yun.collab.modules.user.dao.UserMapper;
 import com.yun.collab.modules.user.model.SmsCodeDTO;
 import com.yun.collab.modules.user.model.SmsLoginDTO;
@@ -24,6 +25,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @RequiredArgsConstructor
@@ -40,6 +42,8 @@ public class UserService extends ServiceImpl<UserMapper, User> {
     private final StringRedisTemplate stringRedisTemplate;
 
     private final PasswordEncoder passwordEncoder;
+
+    private final ObjectStorageService objectStorageService;
 
     public String sendSmsCode(SmsCodeDTO dto) {
         String phone = dto.phone();
@@ -130,6 +134,20 @@ public class UserService extends ServiceImpl<UserMapper, User> {
             stringRedisTemplate.delete(TOKEN_PREFIX + token);
         }
         BaseContext.removeCurrentId();
+    }
+
+    /**
+     * 上传头像：对象存储通用能力保存到 avatar/{userId}/ 目录，回显路径（/files/{key}）落库。
+     */
+    public String updateAvatar(MultipartFile file) {
+        Long currentId = BaseContext.getCurrentId();
+        String key = objectStorageService.upload(file, "avatar/" + currentId);
+        String avatar = "/files/" + key;
+        User update = new User();
+        update.setId(currentId);
+        update.setAvatar(avatar);
+        updateById(update);
+        return avatar;
     }
 
     /**

@@ -22,3 +22,6 @@ spring:
           initial-interval: 1000
           multiplier: 2.0
           max-interval: 10000
+minio:
+  storage:
+    endpoint: http://192.168.100.129:9000

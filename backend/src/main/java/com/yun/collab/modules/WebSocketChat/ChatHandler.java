@@ -4,12 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yun.collab.common.hadndler.BusinessException;
 import com.yun.collab.common.model.ChatType;
 import com.yun.collab.common.model.Message;
-import com.yun.collab.modules.friend.model.PrivateMessage;
-import com.yun.collab.modules.friend.service.PrivateMessageService;
-import com.yun.collab.modules.group.model.GroupMessage;
-import com.yun.collab.modules.group.service.GroupMessageService;
 import jakarta.annotation.PostConstruct;
-import java.util.List;
+import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -17,13 +13,20 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
+/**
+ * Spring WebSocket 推送栈：仅作为 MQ 消费者的推送目标，不再接收聊天上送（同 Netty 版 ChatHandlerNetty）。
+ * 默认关闭（websocket.spring.enable=false）；启用后，ChatMessageConsumer 会同时推送给 Netty 与这里，
+ * 两个栈各自推给自己维护的连接，互不冲突。
+ */
 @Component
+@ConditionalOnProperty(prefix = "websocket.spring", name = "enable", havingValue = "true", matchIfMissing = false)
 @Slf4j
 @RequiredArgsConstructor
 public class ChatHandler extends TextWebSocketHandler {
@@ -56,8 +59,6 @@ public class ChatHandler extends TextWebSocketHandler {
     });
 
     private final ObjectMapper objectMapper;
-    private final GroupMessageService groupMessageService;
-    private final PrivateMessageService privateMessageService;
 
     @PostConstruct
     public void startIdleScanner() {
@@ -120,9 +121,10 @@ public class ChatHandler extends TextWebSocketHandler {
                 sendError(session, "不支持的会话类型: " + req.chatType());
                 return;
             }
+            // 聊天发送统一走 HTTP + MQ，这里只做推送不做转发
             switch (chatType) {
-                case GROUP -> handleGroupChat(userId, req);
-                case USER -> handlePrivateChat(userId, req);
+                case USER -> sendError(session, "私聊消息请通过 HTTP 接口发送");
+                case GROUP -> sendError(session, "群聊消息请通过 HTTP 接口发送");
                 case NOTICE -> sendError(session, "通知由服务端推送，无需客户端发送");
             }
         } catch (BusinessException e) {
@@ -133,55 +135,23 @@ public class ChatHandler extends TextWebSocketHandler {
         }
     }
 
-    /**
-     * 群聊：落库后，由后端判断"该群的成员"，仅推送给在线成员。
-     */
-    private void handleGroupChat(Long userId, Message req) throws Exception {
-        GroupMessage saved = groupMessageService.saveGroupMessage(userId, req.groupId(), req.content());
-
-        Message push = Message.builder()
-                .type(MSG_TYPE_CHAT)
-                .chatType(ChatType.GROUP.code())
-                .groupId(saved.getGroupId())
-                .data(saved)
-                .build();
-        String payload = objectMapper.writeValueAsString(push);
-
-        List<Long> memberIds = groupMessageService.listMemberIds(saved.getGroupId());
-        for (Long memberId : memberIds) {
-            WebSocketSession target = SESSIONS.get(memberId);
-            if (target != null && target.isOpen()) {
-                target.sendMessage(new TextMessage(payload));
+    /** 消费者回调：推送给单个用户 */
+    public void pushToUser(Long userId, Message msg) {
+        WebSocketSession target = SESSIONS.get(userId);
+        if (target != null && target.isOpen()) {
+            try {
+                target.sendMessage(new TextMessage(objectMapper.writeValueAsString(msg)));
+            } catch (Exception e) {
+                log.warn("推送失败, userId={}", userId, e);
             }
         }
     }
 
-    /**
-     * 私聊：落库后，只推送给目标用户（同时回声给发送者，保证发送端正常渲染）。
-     */
-    private void handlePrivateChat(Long userId, Message req) throws Exception {
-        PrivateMessage saved = privateMessageService.savePrivateMessage(userId, req.toUserId(), req.content());
-
-        Message push = Message.builder()
-                .type(MSG_TYPE_CHAT)
-                .chatType(ChatType.USER.code())
-                .toUserId(saved.getToUserId())
-                .data(saved)
-                .build();
-        String payload = objectMapper.writeValueAsString(push);
-
-        pushToUser(userId, payload);
-        pushToUser(saved.getToUserId(), payload);
-    }
-
-    private void pushToUser(Long userId, String payload) {
-        WebSocketSession target = SESSIONS.get(userId);
-        if (target != null && target.isOpen()) {
-            try {
-                target.sendMessage(new TextMessage(payload));
-            } catch (Exception e) {
-                log.warn("推送失败, userId={}", userId, e);
-            }
+    /** 消费者回调：批量推送给多个用户 */
+    public void pushToUsers(Collection<Long> userIds, Message msg) {
+        if (userIds == null) return;
+        for (Long userId : userIds) {
+            pushToUser(userId, msg);
         }
     }
 
