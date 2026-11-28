@@ -1,0 +1,303 @@
+package com.yun.chatapp.modules.group.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.github.houbb.sensitive.word.core.SensitiveWordHelper;
+import com.yun.chatapp.common.context.BaseContext;
+import com.yun.chatapp.common.hadndler.BusinessException;
+import com.yun.chatapp.modules.group.dao.GroupInfoMapper;
+import com.yun.chatapp.modules.group.dao.GroupMemberMapper;
+import com.yun.chatapp.modules.group.dao.GroupMessageMapper;
+import com.yun.chatapp.modules.group.model.GroupInfo;
+import com.yun.chatapp.modules.group.model.GroupInfoDTO;
+import com.yun.chatapp.modules.group.model.GroupInfoVO;
+import com.yun.chatapp.modules.group.model.GroupMember;
+import com.yun.chatapp.modules.group.model.GroupMessage;
+import com.yun.chatapp.modules.group.model.GroupMemberVO;
+import com.yun.chatapp.modules.group.model.GroupDetailVO;
+import com.yun.chatapp.modules.group.model.UpdateGroupNicknameDTO;
+import com.yun.chatapp.modules.user.model.UserBriefVO;
+import com.yun.chatapp.modules.user.service.UserService;
+import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+@Service
+@RequiredArgsConstructor
+public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
+
+    private final GroupMemberMapper groupMemberMapper;
+
+    private final GroupMessageMapper groupMessageMapper;
+
+    private final UserService userService;
+
+    @Transactional
+    public GroupInfoVO createGroup(GroupInfoDTO dto) {
+        String groupName = dto.groupName();
+        if (!StringUtils.hasText(groupName)) {
+            groupName = "未命名群聊";
+        }
+        if (SensitiveWordHelper.contains(groupName)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "群聊名称包含违规词汇，请修改后重试");
+        }
+
+        Long ownerId = BaseContext.getCurrentId();
+        String inviteCode = generateInviteCode();
+
+        GroupInfo info = GroupInfo.builder()
+                .groupName(groupName)
+                .groupOwner(ownerId)
+                .inviteCode(inviteCode)
+                .createTime(LocalDateTime.now())
+                .build();
+        save(info);
+
+        // 群主入群：默认群昵称取用户昵称，后续可自行修改
+        UserBriefVO meBrief = userService.listBriefByUserIds(List.of(ownerId)).get(ownerId);
+        groupMemberMapper.insert(GroupMember.builder()
+                .groupId(info.getId())
+                .userId(ownerId)
+                .groupNickname(meBrief == null ? null : meBrief.nickname())
+                .joinTime(LocalDateTime.now())
+                .build());
+
+        return GroupInfoVO.builder()
+                .id(info.getId())
+                .groupName(groupName)
+                .groupOwner(ownerId)
+                .inviteCode(inviteCode)
+                .createTime(info.getCreateTime())
+                .build();
+    }
+
+    public List<GroupInfoVO> listMyGroups() {
+        Long userId = BaseContext.getCurrentId();
+
+        List<Long> groupIds = groupMemberMapper.selectList(new LambdaQueryWrapper<GroupMember>()
+                        .eq(GroupMember::getUserId, userId))
+                .stream()
+                .map(GroupMember::getGroupId)
+                .toList();
+        if (groupIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<GroupInfo> groups = list(new LambdaQueryWrapper<GroupInfo>()
+                .in(GroupInfo::getId, groupIds));
+
+        Map<Long, GroupMessage> latestByGroup = groupMessageMapper.selectList(new LambdaQueryWrapper<GroupMessage>()
+                        .in(GroupMessage::getGroupId, groupIds)
+                        .orderByDesc(GroupMessage::getCreateTime))
+                .stream()
+                .collect(Collectors.toMap(GroupMessage::getGroupId, m -> m, (m1, m2) -> m1));
+
+        return groups.stream()
+                .map(group -> {
+                    GroupMessage latest = latestByGroup.get(group.getId());
+                    return GroupInfoVO.builder()
+                            .id(group.getId())
+                            .groupName(group.getGroupName())
+                            .groupOwner(group.getGroupOwner())
+                            .inviteCode(group.getInviteCode())
+                            .createTime(group.getCreateTime())
+                            .lastMessage(latest == null ? null : latest.getContent())
+                            .lastMessageTime(latest == null ? null : latest.getCreateTime())
+                            .build();
+                })
+                .sorted(Comparator.comparing(GroupInfoVO::lastMessageTime,
+                        Comparator.nullsFirst(Comparator.reverseOrder())))
+                .toList();
+    }
+
+    /**
+     * 群聊详情：群信息 + 成员列表（昵称/头像/是否群主/是否我）+ 我的昵称
+     */
+    public GroupDetailVO groupDetail(Long groupId) {
+        Long userId = BaseContext.getCurrentId();
+        GroupInfo group = getById(groupId);
+        if (group == null) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "群聊不存在");
+        }
+
+        Long memberCount = groupMemberMapper.selectCount(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, groupId)
+                .eq(GroupMember::getUserId, userId));
+        if (memberCount == 0) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "您不是该群聊成员");
+        }
+
+        List<GroupMember> members = groupMemberMapper.selectList(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, groupId));
+        if (members.isEmpty()) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "群聊成员为空");
+        }
+
+        List<Long> userIds = members.stream()
+                .map(GroupMember::getUserId)
+                .toList();
+        Map<Long, UserBriefVO> briefMap = userService.listBriefByUserIds(userIds);
+
+        List<GroupMemberVO> memberVOs = members.stream()
+                .filter(m -> briefMap.get(m.getUserId()) != null)
+                .map(m -> GroupMemberVO.builder()
+                        .userId(m.getUserId())
+                        .nickname(briefMap.get(m.getUserId()).nickname())
+                        .groupNickname(StringUtils.hasText(m.getGroupNickname())
+                                ? m.getGroupNickname()
+                                : briefMap.get(m.getUserId()).nickname())
+                        .avatar(briefMap.get(m.getUserId()).avatar())
+                        .owner(m.getUserId().equals(group.getGroupOwner()))
+                        .me(m.getUserId().equals(userId))
+                        .build())
+                .toList();
+
+        UserBriefVO me = briefMap.get(userId);
+        GroupMember myMember = members.stream()
+                .filter(m -> m.getUserId().equals(userId))
+                .findFirst()
+                .orElse(null);
+        String myGroupNickname = myMember != null && StringUtils.hasText(myMember.getGroupNickname())
+                ? myMember.getGroupNickname()
+                : (me == null ? null : me.nickname());
+        return GroupDetailVO.builder()
+                .id(group.getId())
+                .groupName(group.getGroupName())
+                .groupOwner(group.getGroupOwner())
+                .inviteCode(group.getInviteCode())
+                .createTime(group.getCreateTime())
+                .myUserId(userId)
+                .myNickname(me == null ? null : me.nickname())
+                .myGroupNickname(myGroupNickname)
+                .members(memberVOs)
+                .build();
+    }
+
+    /**
+     * 修改我的群昵称：仅群内成员可修改自己的群昵称
+     */
+    @Transactional
+    public String updateGroupNickname(UpdateGroupNicknameDTO dto) {
+        if (dto == null || dto.groupId() == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "缺少群聊标识");
+        }
+        String nickname = dto.groupNickname();
+        if (!StringUtils.hasText(nickname)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "群昵称不能为空");
+        }
+        if (nickname.length() > 50) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "群昵称最长 50 个字符");
+        }
+        if (SensitiveWordHelper.contains(nickname)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "群昵称包含违规词汇，请修改后重试");
+        }
+
+        Long userId = BaseContext.getCurrentId();
+        GroupMember member = groupMemberMapper.selectOne(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, dto.groupId())
+                .eq(GroupMember::getUserId, userId));
+        if (member == null) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "您不是该群聊成员");
+        }
+
+        GroupMember update = new GroupMember();
+        update.setId(member.getId());
+        update.setGroupNickname(nickname);
+        groupMemberMapper.updateById(update);
+        return "群昵称修改成功";
+    }
+
+    @Transactional
+    public String joinGroup(String inviteCode) {
+        if (!StringUtils.hasText(inviteCode)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "邀请码不能为空");
+        }
+        GroupInfo group = getOne(new LambdaQueryWrapper<GroupInfo>()
+                .eq(GroupInfo::getInviteCode, inviteCode));
+        if (group == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "邀请码无效");
+        }
+
+        Long userId = BaseContext.getCurrentId();
+        Long count = groupMemberMapper.selectCount(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, group.getId())
+                .eq(GroupMember::getUserId, userId));
+        if (count > 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "您已在群聊中");
+        }
+
+        // 入群：默认群昵称取用户昵称，后续可自行修改
+        UserBriefVO meBrief = userService.listBriefByUserIds(List.of(userId)).get(userId);
+        groupMemberMapper.insert(GroupMember.builder()
+                .groupId(group.getId())
+                .userId(userId)
+                .groupNickname(meBrief == null ? null : meBrief.nickname())
+                .joinTime(LocalDateTime.now())
+                .build());
+        return "加入成功";
+    }
+
+    @Transactional
+    public String quitGroup(Long groupId) {
+        GroupInfo group = getById(groupId);
+        if (group == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "群聊不存在");
+        }
+
+        Long userId = BaseContext.getCurrentId();
+        boolean isOwner = userId.equals(group.getGroupOwner());
+        if (isOwner) {
+            dissolveGroup(groupId);
+            return "群主已退出，群聊已解散";
+        }
+
+        int removed = groupMemberMapper.delete(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, groupId)
+                .eq(GroupMember::getUserId, userId));
+        if (removed == 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "您不在该群聊中");
+        }
+        return "退出群聊成功";
+    }
+
+    @Transactional
+    public String deleteGroup(Long groupId) {
+        GroupInfo group = getById(groupId);
+        if (group == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "群聊不存在");
+        }
+
+        Long userId = BaseContext.getCurrentId();
+        if (!userId.equals(group.getGroupOwner())) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "只有群主可以解散群聊");
+        }
+
+        dissolveGroup(groupId);
+        return "群聊已解散";
+    }
+
+    private void dissolveGroup(Long groupId) {
+        removeById(groupId);
+        groupMemberMapper.delete(new LambdaQueryWrapper<GroupMember>()
+                .eq(GroupMember::getGroupId, groupId));
+        groupMessageMapper.delete(new LambdaQueryWrapper<GroupMessage>()
+                .eq(GroupMessage::getGroupId, groupId));
+    }
+
+    private String generateInviteCode() {
+        String code;
+        do {
+            code = String.format("%08d", ThreadLocalRandom.current().nextInt(100000000));
+        } while (count(new LambdaQueryWrapper<GroupInfo>()
+                .eq(GroupInfo::getInviteCode, code)) > 0);
+        return code;
+    }
+}

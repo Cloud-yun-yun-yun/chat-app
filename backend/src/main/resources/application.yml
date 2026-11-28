@@ -9,7 +9,7 @@ websocket:
 
 spring:
   application:
-    name: collab-backend
+    name: chatapp
   profiles:
     active: dev
   datasource:

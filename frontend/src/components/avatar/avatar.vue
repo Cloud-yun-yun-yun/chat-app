@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { resolveFileUrl } from '../../utils/file.js'
 
 const props = defineProps({
   // 传整个对象（含 nickname / avatar 字段）最省事，也可单独传 nickname/avatar
@@ -12,7 +13,7 @@ const props = defineProps({
   ring: { type: Boolean, default: false },
 })
 
-const src = computed(() => props.avatar || props.user?.avatar || '')
+const src = computed(() => resolveFileUrl(props.avatar || props.user?.avatar || ''))
 const name = computed(() => props.nickname || props.user?.nickname || '成员')
 const letter = computed(() => (name.value.trim() ? name.value.trim()[0] : '?'))
 

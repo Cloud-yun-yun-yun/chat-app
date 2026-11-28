@@ -22,9 +22,37 @@ export const getCurrentUser = () =>
 export const getUserBriefs = (userIds) =>
   request({ url: '/api/user/briefs', method: 'POST', data: userIds })
 
-// 更新当前用户信息：{ avatar, nickname, password } 至少一项
+// 更新当前用户信息：{ avatar, nickname, phone } 至少一项
 export const updateCurrentUser = (data) =>
   request({ url: '/api/msg/update', method: 'POST', data })
+
+// 上传头像：选择本地文件后调用，返回新的头像地址
+export const uploadAvatar = (filePath) =>
+  new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: '/api/msg/avatar',
+      filePath,
+      name: 'file',
+      header: {
+        Authorization: uni.getStorageSync('token')
+          ? 'Bearer ' + uni.getStorageSync('token')
+          : '',
+      },
+      success: (res) => {
+        const body = JSON.parse(res.data)
+        if (body && body.code === 1) {
+          resolve(body.data)
+        } else {
+          uni.showToast({ title: (body && body.msg) || '上传失败', icon: 'none' })
+          reject(body)
+        }
+      },
+      fail: () => {
+        uni.showToast({ title: '网络异常，请稍后重试', icon: 'none' })
+        reject(new Error('upload fail'))
+      },
+    })
+  })
 
 // ========== 群组模块 ==========
 

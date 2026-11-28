@@ -1,8 +1,0 @@
-CREATE TABLE lab_user (
-    id BIGSERIAL PRIMARY KEY,
-    phone VARCHAR(20) NOT NULL UNIQUE,
-    password VARCHAR(100),
-    nickname VARCHAR(50),
-    create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    avatar VARCHAR(255)
-);

@@ -1,0 +1,124 @@
+package com.yun.chatapp.common.config;
+
+import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.DirectExchange;
+import org.springframework.amqp.core.ExchangeBuilder;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.QueueBuilder;
+import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.rabbit.annotation.EnableRabbit;
+import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * RabbitMQ 配置：聊天消息统一走 Message 信封，按会话类型路由（Topic）。
+ * 每个队列都挂死信交换器，并通过 x-single-active-consumer 保证多实例下同一队列只有一个消费者（保顺序 + 高可用）。
+ */
+@Configuration
+@EnableRabbit
+public class RabbitMQConfig {
+
+    /** 聊天消息交换机（Topic） */
+    public static final String CHAT_EXCHANGE = "chat.exchange";
+
+    /** 死信交换机（Direct） */
+    public static final String DLQ_EXCHANGE = "chat.exchange.dlq";
+
+    /** 私聊队列与路由键 */
+    public static final String QUEUE_USER = "chat.user.q";
+    public static final String ROUTING_USER = "chat.user";
+
+    /** 群聊队列与路由键 */
+    public static final String QUEUE_GROUP = "chat.group.q";
+    public static final String ROUTING_GROUP = "chat.group";
+
+    /** 通知队列与路由键 */
+    public static final String QUEUE_NOTICE = "chat.notice.q";
+    public static final String ROUTING_NOTICE = "chat.notice";
+
+    @Bean
+    public TopicExchange chatExchange() {
+        return ExchangeBuilder.topicExchange(CHAT_EXCHANGE).durable(true).build();
+    }
+
+    @Bean
+    public DirectExchange chatDlqExchange() {
+        return ExchangeBuilder.directExchange(DLQ_EXCHANGE).durable(true).build();
+    }
+
+    private Queue chatQueue(String name) {
+        return QueueBuilder.durable(name)
+                .withArgument("x-dead-letter-exchange", DLQ_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", name)
+                .withArgument("x-single-active-consumer", true)
+                .build();
+    }
+
+    @Bean
+    public Queue userQueue() {
+        return chatQueue(QUEUE_USER);
+    }
+
+    @Bean
+    public Queue groupQueue() {
+        return chatQueue(QUEUE_GROUP);
+    }
+
+    @Bean
+    public Queue noticeQueue() {
+        return chatQueue(QUEUE_NOTICE);
+    }
+
+    @Bean
+    public Queue userDlqQueue() {
+        return QueueBuilder.durable(QUEUE_USER + ".dlq").build();
+    }
+
+    @Bean
+    public Queue groupDlqQueue() {
+        return QueueBuilder.durable(QUEUE_GROUP + ".dlq").build();
+    }
+
+    @Bean
+    public Queue noticeDlqQueue() {
+        return QueueBuilder.durable(QUEUE_NOTICE + ".dlq").build();
+    }
+
+    @Bean
+    public Binding userBinding() {
+        return BindingBuilder.bind(userQueue()).to(chatExchange()).with(ROUTING_USER);
+    }
+
+    @Bean
+    public Binding groupBinding() {
+        return BindingBuilder.bind(groupQueue()).to(chatExchange()).with(ROUTING_GROUP);
+    }
+
+    @Bean
+    public Binding noticeBinding() {
+        return BindingBuilder.bind(noticeQueue()).to(chatExchange()).with(ROUTING_NOTICE);
+    }
+
+    @Bean
+    public Binding userDlqBinding() {
+        return BindingBuilder.bind(userDlqQueue()).to(chatDlqExchange()).with(QUEUE_USER);
+    }
+
+    @Bean
+    public Binding groupDlqBinding() {
+        return BindingBuilder.bind(groupDlqQueue()).to(chatDlqExchange()).with(QUEUE_GROUP);
+    }
+
+    @Bean
+    public Binding noticeDlqBinding() {
+        return BindingBuilder.bind(noticeDlqQueue()).to(chatDlqExchange()).with(QUEUE_NOTICE);
+    }
+
+    @Bean
+    public MessageConverter jsonMessageConverter() {
+        return new Jackson2JsonMessageConverter();
+    }
+}

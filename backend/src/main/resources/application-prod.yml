@@ -1,6 +1,6 @@
 spring:
   datasource:
-    url: jdbc:postgresql://postgres:5432/collab
+    url: jdbc:postgresql://postgres:5432/chat_app
     username: ${POSTGRES_USER:postgres}
     password: ${POSTGRES_PASSWORD}
   data:
