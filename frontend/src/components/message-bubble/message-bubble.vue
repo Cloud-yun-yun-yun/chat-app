@@ -26,9 +26,10 @@ defineProps({
   align-items: flex-start;
   margin-bottom: 20rpx;
 }
-/* 我方消息：整行靠右，头像在最右、气泡在头像左侧 */
+/* 我方消息：头像靠右、气泡在头像左侧（微信风格） */
 .msg-row-right {
-  justify-content: flex-end;
+  flex-direction: row-reverse;
+  justify-content: flex-start;
 }
 /* 对方消息：整行靠左，头像在最左、气泡在头像右侧 */
 .msg-row-left {
