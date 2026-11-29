@@ -12,6 +12,7 @@ const myNickname = ref('')
 const inputValue = ref('')
 const messages = ref([])
 const scrollBottomId = ref('') // 用于 scroll-into-view 滚动到底部
+const smoothScroll = ref(true) // 滚动是否带动画：初始加载瞬间定位，新消息/发送才平滑滚动
 let currentUserId = null
 let unsubscribe = null
 let tempSeq = 0
@@ -50,11 +51,13 @@ const toViewItem = (raw) => {
 }
 
 // 滚动到底部：绑定最后一条消息 id，触发 scroll-into-view
+// 传入 smooth=false 时瞬间定位（进页面），默认 smooth=true 带动画（新消息/发送）
 // 先清空再在 nextTick 后赋值：保证新节点已渲染（否则滚动落空），且同一 id 也能重复触发
-const scrollToBottom = () => {
+const scrollToBottom = (smooth = true) => {
   if (messages.value.length === 0) return
   const last = messages.value[messages.value.length - 1]
   const target = 'msg-' + last.id
+  smoothScroll.value = smooth
   scrollBottomId.value = ''
   nextTick(() => {
     scrollBottomId.value = target
@@ -66,7 +69,7 @@ const loadHistory = async () => {
   try {
     const rawList = (await getPrivateMessages(friendId.value)) || []
     messages.value = rawList.map(toViewItem)
-    scrollToBottom()
+    scrollToBottom(false)
   } catch (e) {
     // 错误提示已由 request 统一处理
   }
@@ -210,7 +213,7 @@ onUnload(() => {
         class="friend-chat-body"
         scroll-y
         :scroll-into-view="scrollBottomId"
-        scroll-with-animation
+        :scroll-with-animation="smoothScroll"
     >
       <view v-if="messages.length === 0" class="empty-tip">
         <text>暂无消息，来打个招呼吧~</text>
