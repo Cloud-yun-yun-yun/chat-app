@@ -1,12 +1,17 @@
+-- 私聊消息表：status PENDING=处理中 DELIVERED=已送达 READED=已读（默认值由实体类控制，数据库不设默认）
+-- relation_key 会话关系键：LEAST(发送方,接收方):GREATEST(发送方,接收方)，正反方向算出的值相同
 CREATE TABLE private_message (
     id BIGSERIAL PRIMARY KEY,
     from_user_id BIGINT NOT NULL,
     from_name VARCHAR(50),
     to_user_id BIGINT NOT NULL,
     content TEXT NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    relation_key VARCHAR(32),
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_private_message_pair_time ON private_message (from_user_id, to_user_id, create_time);
+CREATE INDEX idx_private_message_relation_time ON private_message (relation_key, create_time);
 
 -- 好友关系表：单向一条记录，加好友时同时写入正反两条，便于查询"我的好友"
 CREATE TABLE friend (

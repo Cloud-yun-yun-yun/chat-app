@@ -42,11 +42,7 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
             throw new BusinessException(HttpStatus.FORBIDDEN, "你们还不是好友，无法查看聊天记录");
         }
         return list(new LambdaQueryWrapper<PrivateMessage>()
-                .and(w -> w.eq(PrivateMessage::getFromUserId, userId)
-                        .eq(PrivateMessage::getToUserId, friendId)
-                        .or()
-                        .eq(PrivateMessage::getFromUserId, friendId)
-                        .eq(PrivateMessage::getToUserId, userId))
+                .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
                 .orderByAsc(PrivateMessage::getCreateTime));
     }
 
@@ -80,6 +76,7 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
                 .fromName(lookupNickname(fromUserId))
                 .toUserId(toUserId)
                 .content(content)
+                .relationKey(PrivateMessage.relationKey(fromUserId, toUserId))
                 .createTime(LocalDateTime.now())
                 .build();
         save(message);

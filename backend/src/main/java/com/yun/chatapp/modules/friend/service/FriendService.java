@@ -252,11 +252,7 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
 
     private PrivateMessage findLatest(Long userId, Long friendId) {
         return privateMessageMapper.selectOne(new LambdaQueryWrapper<PrivateMessage>()
-                .and(w -> w.eq(PrivateMessage::getFromUserId, userId)
-                        .eq(PrivateMessage::getToUserId, friendId)
-                        .or()
-                        .eq(PrivateMessage::getFromUserId, friendId)
-                        .eq(PrivateMessage::getToUserId, userId))
+                .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
                 .orderByDesc(PrivateMessage::getCreateTime)
                 .last("LIMIT 1"));
     }

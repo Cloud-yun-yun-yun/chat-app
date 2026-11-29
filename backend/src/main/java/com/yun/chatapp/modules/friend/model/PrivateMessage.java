@@ -16,6 +16,15 @@ import lombok.NoArgsConstructor;
 @TableName("private_message")
 public class PrivateMessage {
 
+    /** 处理中：消息已写入队列待投递 */
+    public static final String STATUS_PENDING = "PENDING";
+
+    /** 已送达：消息已推送给接收方 */
+    public static final String STATUS_DELIVERED = "DELIVERED";
+
+    /** 已读：接收方已读 */
+    public static final String STATUS_READED = "READED";
+
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -27,5 +36,17 @@ public class PrivateMessage {
 
     private String content;
 
+    /** 送达状态，默认处理中，new 与 builder 两种方式都生效 */
+    @Builder.Default
+    private String status = STATUS_PENDING;
+
+    /** 会话关系键：LEAST(a,b):GREATEST(a,b)，收发方向互换后值不变 */
+    private String relationKey;
+
     private LocalDateTime createTime;
+
+    /** 生成会话关系键：小 id:大 id，方向无关 */
+    public static String relationKey(Long a, Long b) {
+        return Math.min(a, b) + ":" + Math.max(a, b);
+    }
 }
