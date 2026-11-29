@@ -1,7 +1,13 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
-import { getPrivateMessages, getCurrentUser, removeFriend, sendPrivateMessage } from '../../api/bussiness.js'
+import {
+  getPrivateMessages,
+  getCurrentUser,
+  removeFriend,
+  sendPrivateMessage,
+  markPrivateMessagesRead,
+} from '../../api/bussiness.js'
 import { onMessage } from '../../utils/ws.js'
 
 const chatRef = ref(null)
@@ -45,6 +51,7 @@ const toViewItem = (raw) => {
     nickname: mine ? myNickname.value : friendName.value,
     content: raw.content,
     time: formatTime(raw.createTime),
+    status: raw.status,
   }
 }
 
@@ -53,6 +60,13 @@ const loadHistory = async () => {
   try {
     const rawList = (await getPrivateMessages(friendId.value)) || []
     chatRef.value?.setMessages(rawList.map(toViewItem))
+    // 进入聊天页即视为已读：把对方发给我的最后一条消息 id 作为已读游标
+    const lastInboundId = rawList
+        .filter((r) => Number(r.fromUserId) !== currentUserId)
+        .reduce((max, r) => Math.max(max, Number(r.id) || 0), 0)
+    if (lastInboundId > 0) {
+      markPrivateMessagesRead(friendId.value, lastInboundId).catch(() => {})
+    }
   } catch (e) {
     // 错误提示已由 request 统一处理
   }
@@ -70,13 +84,23 @@ const loadCurrentUser = async () => {
   }
 }
 
-// 订阅当前私聊的实时消息：仅处理涉及"我"与当前好友的消息
+// 订阅当前私聊的实时消息：新消息 + 对方已读回执
 const bindRealtime = () => {
   unsubscribe = onMessage(async (raw) => {
-    if (!raw || raw.type !== 'CHAT' || raw.chatType !== 'USER') return
+    if (!raw || raw.chatType !== 'USER') return
+    const fId = Number(friendId.value)
+    if (raw.type === 'READ') {
+      // 对方已读回执：把 id <= lastMsgId 的我方消息置为已读
+      const data = raw.data
+      if (!data || Number(data.toUserId) !== currentUserId) return
+      if (Number(data.fromUserId) === fId) {
+        chatRef.value?.markRead(data.lastMsgId)
+      }
+      return
+    }
+    if (raw.type !== 'CHAT') return
     const data = raw.data
     if (!data || data.content == null) return
-    const fId = Number(friendId.value)
     const fromId = Number(data.fromUserId)
     const toId = Number(data.toUserId)
     const relevant =
@@ -85,6 +109,10 @@ const bindRealtime = () => {
     if (!relevant) return
     // 只可能是好友发来的消息（自己不收回显），直接追加到列表
     chatRef.value?.pushMessage(toViewItem(data))
+    // 正在聊天页内视为已读：推进服务端已读游标，返回会话列表时未读数才正确
+    if (fromId === fId && toId === currentUserId && data.id != null) {
+      markPrivateMessagesRead(fId, Number(data.id)).catch(() => {})
+    }
   })
 }
 
@@ -97,6 +125,7 @@ const handleSend = async (content) => {
     mine: true,
     content,
     time: formatTime(new Date().toISOString()),
+    status: 'DELIVERED',
   })
   try {
     const saved = await sendPrivateMessage(Number(friendId.value), content)

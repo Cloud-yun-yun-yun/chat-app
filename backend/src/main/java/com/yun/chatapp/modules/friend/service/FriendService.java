@@ -60,9 +60,18 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
 
         Map<Long, UserBriefVO> briefMap = userService.listBriefByUserIds(List.copyOf(friendIds));
 
+        // 批量统计每个好友发给我的未读消息数：to=me、from=friend、status != READED
+        Map<Long, Long> unreadMap = privateMessageMapper.selectList(
+                        new LambdaQueryWrapper<PrivateMessage>()
+                                .eq(PrivateMessage::getToUserId, userId)
+                                .ne(PrivateMessage::getStatus, PrivateMessage.STATUS_READED))
+                .stream()
+                .collect(Collectors.groupingBy(PrivateMessage::getFromUserId, Collectors.counting()));
+
         return friendIds.stream()
                 .map(friendId -> {
                     PrivateMessage latest = findLatest(userId, friendId);
+                    PrivateMessage lastMine = findLastMine(userId, friendId);
                     UserBriefVO brief = briefMap.get(friendId);
                     return FriendVO.builder()
                             .friendId(friendId)
@@ -70,6 +79,10 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
                             .avatar(brief == null ? null : brief.avatar())
                             .lastMessage(latest == null ? null : latest.getContent())
                             .lastMessageTime(latest == null ? null : latest.getCreateTime())
+                            .lastMessageId(latest == null ? null : latest.getId())
+                            // 会话列表"已读"标记基于我发出的最后一条消息的状态
+                            .lastMessageStatus(lastMine == null ? null : lastMine.getStatus())
+                            .unreadCount(unreadMap.getOrDefault(friendId, 0L))
                             .build();
                 })
                 .sorted(java.util.Comparator
@@ -253,7 +266,17 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
     private PrivateMessage findLatest(Long userId, Long friendId) {
         return privateMessageMapper.selectOne(new LambdaQueryWrapper<PrivateMessage>()
                 .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
-                .orderByDesc(PrivateMessage::getCreateTime)
+                .orderByDesc(PrivateMessage::getId)
+                .last("LIMIT 1"));
+    }
+
+    // 我发给某好友的最后一条消息：会话列表"已读"标记以此为准
+    private PrivateMessage findLastMine(Long userId, Long friendId) {
+        return privateMessageMapper.selectOne(new LambdaQueryWrapper<PrivateMessage>()
+                .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
+                .eq(PrivateMessage::getFromUserId, userId)
+                .eq(PrivateMessage::getToUserId, friendId)
+                .orderByDesc(PrivateMessage::getId)
                 .last("LIMIT 1"));
     }
 }

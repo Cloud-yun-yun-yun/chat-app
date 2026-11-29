@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -71,4 +72,12 @@ public class FriendController {
         Long userId = BaseContext.getCurrentId();
         return Result.success(privateMessageService.sendPrivateMessage(userId, message.toUserId(), message.content()));
     }
+
+    @PutMapping("/{friendId}/read")
+    public Result<String> markRead(@PathVariable Long friendId,
+                                   @RequestParam(required = false) Long lastId) {
+        privateMessageService.markAsRead(friendId, lastId);
+        return Result.success("已标记为已读");
+    }
+
 }

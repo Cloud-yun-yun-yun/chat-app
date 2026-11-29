@@ -1,6 +1,7 @@
 package com.yun.chatapp.modules.friend.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.github.houbb.sensitive.word.core.SensitiveWordHelper;
 import com.yun.chatapp.common.config.RabbitMQConfig;
@@ -9,6 +10,7 @@ import com.yun.chatapp.common.hadndler.BusinessException;
 import com.yun.chatapp.modules.friend.dao.FriendMapper;
 import com.yun.chatapp.modules.friend.dao.PrivateMessageMapper;
 import com.yun.chatapp.modules.friend.model.Friend;
+import com.yun.chatapp.modules.friend.model.MessageReadEvent;
 import com.yun.chatapp.modules.friend.model.PrivateMessage;
 import com.yun.chatapp.modules.user.dao.UserMapper;
 import com.yun.chatapp.modules.user.model.User;
@@ -88,8 +90,41 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
      */
     public PrivateMessage sendPrivateMessage(Long fromUserId, Long toUserId, String content) {
         PrivateMessage saved = savePrivateMessage(fromUserId, toUserId, content);
+        // 落库成功即代表已送达（DELIVERED），更新后再发布到队列，保证消费者拿到的是最新状态
+        update(new LambdaUpdateWrapper<PrivateMessage>()
+                .eq(PrivateMessage::getId, saved.getId())
+                .set(PrivateMessage::getStatus, PrivateMessage.STATUS_DELIVERED));
+        saved.setStatus(PrivateMessage.STATUS_DELIVERED);
         rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_USER, saved);
         return saved;
+    }
+
+    /**
+     * 标记私聊已读：把好友发给我的、id 不超过 lastId 的消息置为 READED，并向消息队列发送已读事件。
+     * lastId 为前端回传的最近可见消息 id；为空时标记全部未读消息（老客户端兼容）。
+     * 消费端 WSS 推送暂未实现，预留。
+     */
+    public void markAsRead(Long friendId, Long lastId) {
+        Long userId = BaseContext.getCurrentId();
+        if (friendId == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "缺少聊天对象");
+        }
+        if (!isFriend(userId, friendId)) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "你们还不是好友，无法标记已读");
+        }
+        LambdaUpdateWrapper<PrivateMessage> wrapper = new LambdaUpdateWrapper<PrivateMessage>()
+                .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
+                .eq(PrivateMessage::getFromUserId, friendId)
+                .eq(PrivateMessage::getToUserId, userId)
+                .ne(PrivateMessage::getStatus, PrivateMessage.STATUS_READED)
+                .set(PrivateMessage::getStatus, PrivateMessage.STATUS_READED);
+        if (lastId != null) {
+            wrapper.le(PrivateMessage::getId, lastId);
+        }
+        update(wrapper);
+        MessageReadEvent readEvent = new MessageReadEvent(
+                userId, friendId, PrivateMessage.relationKey(userId, friendId), LocalDateTime.now(), lastId);
+        rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_USER, readEvent);
     }
 
     private String lookupNickname(Long userId) {

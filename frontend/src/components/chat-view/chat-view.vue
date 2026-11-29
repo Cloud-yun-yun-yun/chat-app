@@ -1,5 +1,5 @@
 <script setup>
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, computed } from 'vue'
 
 const props = defineProps({
   // 顶部标题（群名 / 好友昵称）
@@ -51,6 +51,32 @@ const removeMessage = (tempId) => {
   messages.value = messages.value.filter((m) => m.id !== tempId)
 }
 
+// 已读回执：把我方发出且 id <= lastMsgId 的消息置为已读
+const markRead = (lastMsgId) => {
+  const limit = Number(lastMsgId)
+  if (!limit) return
+  messages.value = messages.value.map((m) => {
+    const mid = Number(m.id)
+    if (m.mine && mid && mid <= limit && m.status !== 'READED') {
+      return { ...m, status: 'READED' }
+    }
+    return m
+  })
+}
+
+// 最新一条我方消息：只有它展示状态标签（已读 / 已送达），其余不展示
+const latestMineMsg = computed(() => {
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    if (messages.value[i].mine) return messages.value[i]
+  }
+  return null
+})
+const statusLabel = computed(() => {
+  const m = latestMineMsg.value
+  if (!m || !m.status) return ''
+  return m.status === 'READED' ? '已读' : '已送达'
+})
+
 // 输入框回车发送，内容交给页面处理
 const handleSend = () => {
   const content = (inputValue.value || '').trim()
@@ -70,7 +96,7 @@ const goBack = () => {
   uni.navigateBack()
 }
 
-defineExpose({ setMessages, pushMessage, replaceMessage, removeMessage })
+defineExpose({ setMessages, pushMessage, replaceMessage, removeMessage, markRead })
 </script>
 
 <template>
@@ -103,6 +129,7 @@ defineExpose({ setMessages, pushMessage, replaceMessage, removeMessage })
           :id="'msg-' + msg.id"
           :msg="msg"
           :show-nickname="showNickname"
+          :status-label="msg.mine && msg.id === latestMineMsg?.id ? statusLabel : ''"
       />
     </scroll-view>
 

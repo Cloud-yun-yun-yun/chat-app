@@ -79,6 +79,7 @@ const applyRealtimeGroup = async (groupId, data) => {
 }
 
 // 收到实时私聊消息：找到/创建与好友的会话，用最新消息置顶
+// 消息只推送给接收方，因此收到的必定是好友发来的消息，未读数累计 +1
 const applyRealtimeUser = async (data) => {
   if (currentUserId == null) return
   const fromId = Number(data.fromUserId)
@@ -92,6 +93,10 @@ const applyRealtimeUser = async (data) => {
     return
   }
   const old = messageList.value[index]
+  // 消息来自好友时，"我发出的最后一条消息"状态不受影响，原样保留
+  const lastMsgStatus = fromId === currentUserId ? data.status : old.lastMsgStatus
+  // 只有好友发来的消息才累计未读（自己发出的消息不会被推送回自己）
+  const unread = fromId === currentUserId ? old.unread || 0 : (old.unread || 0) + 1
   messageList.value.splice(index, 1)
   messageList.value.unshift({
     type: 'USER',
@@ -100,12 +105,19 @@ const applyRealtimeUser = async (data) => {
     avatar: old.avatar || '',
     lastMessage: data.content,
     time: formatTime(data.createTime),
+    lastMsgStatus,
+    unread,
   })
 }
 
 // envelope: { type: 'CHAT', chatType: 'GROUP'|'USER', groupId | toUserId, data }
 const applyNewMessage = async (raw) => {
-  if (!raw || raw.type !== 'CHAT') return
+  if (!raw) return
+  if (raw.type === 'READ') {
+    applyReadReceipt(raw)
+    return
+  }
+  if (raw.type !== 'CHAT') return
   if (raw.chatType === 'GROUP') {
     if (raw.groupId == null || !raw.data || raw.data.content == null) return
     await applyRealtimeGroup(Number(raw.groupId), raw.data)
@@ -113,6 +125,19 @@ const applyNewMessage = async (raw) => {
     if (!raw.data || raw.data.content == null) return
     await applyRealtimeUser(raw.data)
   }
+}
+
+// 收到对方已读回执：更新对应会话"最后一条我的消息"为已读
+const applyReadReceipt = (raw) => {
+  if (currentUserId == null || raw.chatType !== 'USER' || !raw.data) return
+  const fromId = Number(raw.data.fromUserId)
+  const toId = Number(raw.data.toUserId)
+  if (Number(raw.data.toUserId) !== currentUserId) return
+  const friendId = fromId === currentUserId ? toId : fromId
+  const item = messageList.value.find(
+      (it) => it.type === 'USER' && Number(it.id) === Number(friendId)
+  )
+  if (item) item.lastMsgStatus = 'READED'
 }
 
 const bindRealtime = () => {
@@ -155,6 +180,8 @@ const loadAll = async () => {
     lastMessage: f.lastMessage || '',
     time: formatTime(f.lastMessageTime),
     sort: sortTime(f.lastMessageTime),
+    lastMsgStatus: f.lastMessageStatus,
+    unread: f.unreadCount || 0,
   })))
   chatList.sort((a, b) => b.sort - a.sort)
   messageList.value = chatList
@@ -168,6 +195,8 @@ const loadAll = async () => {
 
 // 点击会话：私聊去 friendChat，群聊去 groupChat
 const openChat = (item) => {
+  // 进入会话即视为已读：本地清零，返回本页时由服务端已读接口保证持久一致
+  item.unread = 0
   if (item.type === 'GROUP') {
     uni.navigateTo({
       url: `/pages/message/groupChat?groupId=${item.id}&groupName=${encodeURIComponent(item.nickname)}`,
@@ -370,9 +399,15 @@ onShow(() => {
             </view>
           </view>
           <text class="message-last-message" v-if="item.lastMessage">{{ item.lastMessage }}</text>
+          <text class="message-status" v-if="item.type === 'USER' && item.lastMsgStatus === 'READED'">已读</text>
         </view>
 
-        <text class="message-time">{{ item.time }}</text>
+        <view class="message-side">
+          <text class="message-time">{{ item.time }}</text>
+          <view class="unread-badge" v-if="item.type === 'USER' && item.unread > 0">
+            <text>{{ item.unread > 99 ? '99+' : item.unread }}</text>
+          </view>
+        </view>
       </view>
     </scroll-view>
 
@@ -657,12 +692,41 @@ onShow(() => {
   text-overflow: ellipsis;
 }
 
-/* 最右侧：日期 */
-.message-time {
+.message-status {
+  align-self: flex-start;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #52c41a;
+}
+
+/* 最右侧：时间 + 未读红点 */
+.message-side {
   flex-shrink: 0;
   margin-left: 20rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.message-time {
   font-size: 24rpx;
   color: #bbbbbb;
+}
+.unread-badge {
+  margin-top: 10rpx;
+  min-width: 36rpx;
+  height: 36rpx;
+  padding: 0 8rpx;
+  border-radius: 999rpx;
+  background-color: #ff3b30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.unread-badge text {
+  font-size: 22rpx;
+  color: #ffffff;
+  line-height: 36rpx;
 }
 
 /* 好友行 */

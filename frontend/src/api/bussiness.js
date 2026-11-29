@@ -122,6 +122,13 @@ export const removeFriend = (friendId) =>
 export const getPrivateMessages = (friendId) =>
   request({ url: `/api/friend/${friendId}/messages` })
 
+// 标记与好友的私聊已读：lastId 为已读游标，服务端把 id <= lastId 的好友消息置为已读
+export const markPrivateMessagesRead = (friendId, lastId) =>
+  request({
+    url: `/api/friend/${friendId}/read${lastId == null ? '' : `?lastId=${lastId}`}`,
+    method: 'PUT',
+  })
+
 // 发送私聊消息：HTTP 入队，由 MQ 消费者推送给收发双方
 export const sendPrivateMessage = (toUserId, content) =>
   request({ url: '/api/friend/send', method: 'POST', data: { toUserId, content } })

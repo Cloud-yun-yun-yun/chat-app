@@ -4,6 +4,7 @@ import com.yun.chatapp.common.config.RabbitMQConfig;
 import com.yun.chatapp.common.model.ChatType;
 import com.yun.chatapp.common.model.Message;
 import com.yun.chatapp.modules.WebSocketChat.netty.ChatHandlerNetty;
+import com.yun.chatapp.modules.friend.model.MessageReadEvent;
 import com.yun.chatapp.modules.friend.model.PrivateMessage;
 import com.yun.chatapp.modules.group.model.GroupMessage;
 import com.yun.chatapp.modules.group.service.GroupMessageService;
@@ -24,7 +25,33 @@ public class ChatMessageConsumer {
     private final Optional<ChatHandler> springWsHandler;
 
     @RabbitListener(queues = RabbitMQConfig.QUEUE_USER)
-    public void onPrivateMessage(PrivateMessage saved) {
+    public void onPrivateMessage(Object payload) {
+        if (payload instanceof PrivateMessage saved) {
+            pushPrivate(saved);
+            return;
+        }
+        if (payload instanceof MessageReadEvent readEvent) {
+            pushRead(readEvent);
+            return;
+        }
+        log.warn("chat.user 队列收到未知消息类型: {}", payload == null ? null : payload.getClass());
+    }
+
+    private void pushRead(MessageReadEvent readEvent) {
+        Message push = Message.builder()
+                .type(ChatHandlerNetty.MSG_TYPE_READ)
+                .chatType(ChatType.USER.code())
+                .senderId(readEvent.fromUserId())
+                .toUserId(readEvent.toUserId())
+                .data(readEvent)
+                .build();
+        // 已读回执推给发送方：让对方把自己发出去且 id <= lastMsgId 的消息标记为已读
+        ChatHandlerNetty.pushToUser(readEvent.toUserId(), push);
+        springWsHandler.ifPresent(h -> h.pushToUser(readEvent.toUserId(), push));
+        log.info("收到私聊已读事件: from={}, to={}, lastMsgId={}", readEvent.fromUserId(), readEvent.toUserId(), readEvent.lastMsgId());
+    }
+
+    private void pushPrivate(PrivateMessage saved) {
         Message push = Message.builder()
                 .type(ChatHandlerNetty.MSG_TYPE_CHAT)
                 .chatType(ChatType.USER.code())

@@ -8,6 +8,10 @@ import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.annotation.EnableRabbit;
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.boot.autoconfigure.amqp.SimpleRabbitListenerContainerFactoryConfigurer;
+import org.springframework.amqp.support.converter.DefaultJackson2JavaTypeMapper;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
@@ -119,6 +123,29 @@ public class RabbitMQConfig {
 
     @Bean
     public MessageConverter jsonMessageConverter() {
-        return new Jackson2JsonMessageConverter();
+        Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter();
+        // 反序列化按消息头的 __TypeId__ 还原业务对象（PrivateMessage/GroupMessage/MessageReadEvent）
+        // 3.x 起可信包配置在类型映射器上；同时用于 RabbitTemplate 发送端写出 __TypeId__ 头
+        DefaultJackson2JavaTypeMapper typeMapper = new DefaultJackson2JavaTypeMapper();
+        typeMapper.addTrustedPackages("com.yun.chatapp");
+        converter.setJavaTypeMapper(typeMapper);
+        return converter;
+    }
+
+    /**
+     * 监听容器工厂：让 @RabbitListener 的消费端与 RabbitTemplate 发送端共用同一 JSON 转换器。
+     * 缺省情况下容器工厂是 Spring Boot 装配的 SimpleRabbitListenerContainerFactory，
+     * 但那套工厂不会自动套用自定义 MessageConverter，@RabbitListener 拿到的
+     * 是原始 org.springframework.amqp.core.Message（payload 类型不匹配）。
+     * 这里沿用 Boot 的 configurer 保留重试/确认等默认项，再显式覆盖消息转换器。
+     */
+    @Bean
+    public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(
+            ConnectionFactory connectionFactory, MessageConverter jsonMessageConverter,
+            SimpleRabbitListenerContainerFactoryConfigurer configurer) {
+        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        configurer.configure(factory, connectionFactory);
+        factory.setMessageConverter(jsonMessageConverter);
+        return factory;
     }
 }

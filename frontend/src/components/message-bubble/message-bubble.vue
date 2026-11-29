@@ -1,9 +1,11 @@
 <script setup>
 defineProps({
-  // 归一化后的消息对象：{ mine, avatar, nickname, content, time }
+  // 归一化后的消息对象：{ mine, avatar, nickname, content, time, status }
   msg: { type: Object, required: true },
   // 左侧（对方）气泡上方是否显示昵称：群聊显示，私聊不显示
   showNickname: { type: Boolean, default: true },
+  // 我方最新一条消息的状态标签：'已读' / '已送达'，空字符串则不展示
+  statusLabel: { type: String, default: '' },
 })
 </script>
 
@@ -15,7 +17,10 @@ defineProps({
       <view class="msg-bubble" :class="msg.mine ? 'bubble-mine' : 'bubble-other'">
         <text class="msg-content">{{ msg.content }}</text>
       </view>
-      <text class="msg-time">{{ msg.time }}</text>
+      <view class="msg-meta" :class="msg.mine ? 'meta-right' : ''">
+        <text class="msg-time">{{ msg.time }}</text>
+        <text v-if="statusLabel" class="msg-status">{{ statusLabel }}</text>
+      </view>
     </view>
   </view>
 </template>
@@ -76,5 +81,18 @@ defineProps({
 .msg-row-right .msg-time {
   align-self: flex-end;
   text-align: right;
+}
+.msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+.meta-right {
+  justify-content: flex-end;
+}
+.msg-status {
+  font-size: 22rpx;
+  color: #999999;
+  margin-top: 6rpx;
 }
 </style>
