@@ -166,11 +166,11 @@ const loadAll = async () => {
   }))
 }
 
-// 点击会话：私聊去 friendChat，群聊去 chatView
+// 点击会话：私聊去 friendChat，群聊去 groupChat
 const openChat = (item) => {
   if (item.type === 'GROUP') {
     uni.navigateTo({
-      url: `/pages/message/chatView?groupId=${item.id}&groupName=${encodeURIComponent(item.nickname)}`,
+      url: `/pages/message/groupChat?groupId=${item.id}&groupName=${encodeURIComponent(item.nickname)}`,
     })
   } else {
     uni.navigateTo({

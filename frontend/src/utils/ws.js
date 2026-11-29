@@ -90,7 +90,7 @@ function dispatch(raw) {
     })
 }
 
-// 页面订阅：chatView / message 各自注册回调，返回取消函数
+// 页面订阅：chat-view / message 各自注册回调，返回取消函数
 export function onMessage(fn) {
     handlers.add(fn)
     return () => handlers.delete(fn)

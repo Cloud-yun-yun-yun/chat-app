@@ -1,18 +1,16 @@
 <script setup>
-import { ref, nextTick } from 'vue'
+import { ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { getPrivateMessages, getCurrentUser, removeFriend, sendPrivateMessage } from '../../api/bussiness.js'
 import { onMessage } from '../../utils/ws.js'
+
+const chatRef = ref(null)
 
 const friendId = ref('')
 const friendName = ref('好友')
 const friendAvatar = ref('')
 const myAvatar = ref('')
 const myNickname = ref('')
-const inputValue = ref('')
-const messages = ref([])
-const scrollBottomId = ref('') // 用于 scroll-into-view 滚动到底部
-const smoothScroll = ref(true) // 滚动是否带动画：初始加载瞬间定位，新消息/发送才平滑滚动
 let currentUserId = null
 let unsubscribe = null
 let tempSeq = 0
@@ -50,26 +48,11 @@ const toViewItem = (raw) => {
   }
 }
 
-// 滚动到底部：绑定最后一条消息 id，触发 scroll-into-view
-// 传入 smooth=false 时瞬间定位（进页面），默认 smooth=true 带动画（新消息/发送）
-// 先清空再在 nextTick 后赋值：保证新节点已渲染（否则滚动落空），且同一 id 也能重复触发
-const scrollToBottom = (smooth = true) => {
-  if (messages.value.length === 0) return
-  const last = messages.value[messages.value.length - 1]
-  const target = 'msg-' + last.id
-  smoothScroll.value = smooth
-  scrollBottomId.value = ''
-  nextTick(() => {
-    scrollBottomId.value = target
-  })
-}
-
 // 拉取私聊历史
 const loadHistory = async () => {
   try {
     const rawList = (await getPrivateMessages(friendId.value)) || []
-    messages.value = rawList.map(toViewItem)
-    scrollToBottom(false)
+    chatRef.value?.setMessages(rawList.map(toViewItem))
   } catch (e) {
     // 错误提示已由 request 统一处理
   }
@@ -101,45 +84,25 @@ const bindRealtime = () => {
         (fromId === fId && toId === currentUserId)
     if (!relevant) return
     // 只可能是好友发来的消息（自己不收回显），直接追加到列表
-    messages.value.push(toViewItem(data))
-    scrollToBottom()
+    chatRef.value?.pushMessage(toViewItem(data))
   })
 }
 
-const goBack = () => {
-  if (getCurrentPages().length <= 1) {
-    uni.switchTab({ url: '/pages/message/message' })
-    return
-  }
-  uni.navigateBack()
-}
-
 // 发送消息：HTTP 入队 + 本地乐观更新，服务器确认后校正为真实记录
-const handleSend = async () => {
-  const content = (inputValue.value || '').trim()
-  if (!content) {
-    uni.showToast({ title: '消息不能为空', icon: 'none' })
-    return
-  }
-  inputValue.value = ''
+const handleSend = async (content) => {
   // 乐观更新：本地先行插入，失败再回滚；HTTP 响应只用来带真实 id 原位回写
   const tempId = 'tmp-' + Date.now() + '-' + tempSeq++
-  const optimistic = {
+  chatRef.value?.pushMessage({
     id: tempId,
     mine: true,
     content,
     time: formatTime(new Date().toISOString()),
-  }
-  messages.value.push(optimistic)
-  scrollToBottom()
+  })
   try {
     const saved = await sendPrivateMessage(Number(friendId.value), content)
-    const idx = messages.value.findIndex((m) => m.id === tempId)
-    if (idx >= 0) messages.value.splice(idx, 1, toViewItem(saved))
-    // 临时记录替换为真实记录后重新滚到底部（此时 DOM 已更新，且 id 已变化）
-    scrollToBottom()
+    chatRef.value?.replaceMessage(tempId, toViewItem(saved))
   } catch (e) {
-    messages.value = messages.value.filter((m) => m.id !== tempId)
+    chatRef.value?.removeMessage(tempId)
     uni.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
   }
 }
@@ -195,125 +158,12 @@ onUnload(() => {
 </script>
 
 <template>
-  <view class="friend-chat-page">
-    <view class="friend-chat-header">
-      <view class="header-left">
-        <uni-icons type="left" size="30" @click="goBack"></uni-icons>
-      </view>
-      <view class="header-center">
-        <text>{{ friendName }}</text>
-      </view>
-      <view class="header-right">
-        <uni-icons type="more" size="30" @click="openMenu"></uni-icons>
-      </view>
-    </view>
-
-    <!-- 中间消息滚动区 -->
-    <scroll-view
-        class="friend-chat-body"
-        scroll-y
-        :scroll-into-view="scrollBottomId"
-        :scroll-with-animation="smoothScroll"
-    >
-      <view v-if="messages.length === 0" class="empty-tip">
-        <text>暂无消息，来打个招呼吧~</text>
-      </view>
-      <message-bubble
-        v-for="msg in messages"
-        :key="msg.id"
-        :id="'msg-' + msg.id"
-        :msg="msg"
-        :show-nickname="false"
-    />
-    </scroll-view>
-
-    <view class="friend-chat-foot">
-      <uni-easyinput
-          class="custom-input"
-          maxlength="500"
-          placeholder="请输入信息"
-          confirm-type="send"
-          @confirm="handleSend"
-          v-model="inputValue"
-      />
-      <uni-icons type="plus" class="custom-icon" size="30"></uni-icons>
-    </view>
-  </view>
+  <chat-view
+      ref="chatRef"
+      :title="friendName"
+      right-icon="more"
+      :show-nickname="false"
+      @right-click="openMenu"
+      @send="handleSend"
+  />
 </template>
-
-<style scoped>
-.friend-chat-page {
-  background-color: #f8f8f8;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  overflow: hidden;
-}
-
-.friend-chat-header {
-  height: 50px;
-  background-color: #ffffff;
-  display: flex;
-  align-items: center;
-  position: relative;
-  border-bottom: 1px solid #eeeeee;
-  z-index: 100;
-  flex-shrink: 0;
-}
-
-.header-left,
-.header-right {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  padding: 0 12px;
-}
-
-.header-center {
-  flex: 1;
-  text-align: center;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.header-center text {
-  font-size: 34rpx;
-  font-weight: bold;
-  color: #333333;
-}
-
-.friend-chat-body {
-  flex: 1;
-  min-height: 0;
-  padding: 10px 12px;
-  box-sizing: border-box;
-}
-
-.empty-tip {
-  padding: 80rpx 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.empty-tip text {
-  font-size: 26rpx;
-  color: #999999;
-}
-
-.friend-chat-foot {
-  height: 60px;
-  background-color: #ffffff;
-  flex-shrink: 0;
-  border-top: 1px solid #eeeeee;
-  box-sizing: border-box;
-  padding: 8rpx 16rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 15rpx;
-}
-.custom-input {
-  flex: 1;
-}
-</style>
