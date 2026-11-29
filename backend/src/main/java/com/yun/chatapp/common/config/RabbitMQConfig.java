@@ -12,6 +12,7 @@ import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFacto
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.boot.autoconfigure.amqp.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.springframework.amqp.support.converter.DefaultJackson2JavaTypeMapper;
+import org.springframework.amqp.support.converter.Jackson2JavaTypeMapper;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
@@ -125,9 +126,15 @@ public class RabbitMQConfig {
     public MessageConverter jsonMessageConverter() {
         Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter();
         // 反序列化按消息头的 __TypeId__ 还原业务对象（PrivateMessage/GroupMessage/MessageReadEvent）
-        // 3.x 起可信包配置在类型映射器上；同时用于 RabbitTemplate 发送端写出 __TypeId__ 头
         DefaultJackson2JavaTypeMapper typeMapper = new DefaultJackson2JavaTypeMapper();
-        typeMapper.addTrustedPackages("com.yun.chatapp");
+        // 以 __TypeId__ 为准：监听方法用 @RabbitHandler 按载荷类型分发时，推断类型为空，
+        // 必须依赖消息头里的真实类型，不能被方法签名影响。
+        typeMapper.setTypePrecedence(Jackson2JavaTypeMapper.TypePrecedence.TYPE_ID);
+        // Spring AMQP 3.x 的可信包是“完整包名精确匹配”，不递归匹配子包；
+        // 写 com.yun.chatapp 并不会信任 com.yun.chatapp.modules.friend.model。
+        typeMapper.addTrustedPackages(
+                "com.yun.chatapp.modules.friend.model",
+                "com.yun.chatapp.modules.group.model");
         converter.setJavaTypeMapper(typeMapper);
         return converter;
     }
