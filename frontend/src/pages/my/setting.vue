@@ -196,7 +196,7 @@ const handleLogout = () => {
           :maxlength="editType === 'phone' ? 11 : 20"
         />
         <view class="form-btns">
-          <view class="form-btn form-btn-cancel" @click="closeForm">退出</view>
+          <view class="form-btn form-btn-cancel" @click="closeForm">取消</view>
           <view class="form-btn form-btn-save" @click="saveForm">保存</view>
         </view>
       </view>
