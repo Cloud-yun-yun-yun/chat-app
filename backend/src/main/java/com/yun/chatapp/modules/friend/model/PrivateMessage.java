@@ -43,6 +43,9 @@ public class PrivateMessage {
     /** 会话关系键：LEAST(a,b):GREATEST(a,b)，收发方向互换后值不变 */
     private String relationKey;
 
+    /** 会话内消息序列号：同一关系键下递增排序，一条会话内所有消息的有效排序 id */
+    private Long seqNo;
+
     private LocalDateTime createTime;
 
     /** 生成会话关系键：小 id:大 id，方向无关 */

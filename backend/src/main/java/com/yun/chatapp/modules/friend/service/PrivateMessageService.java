@@ -16,8 +16,12 @@ import com.yun.chatapp.modules.user.dao.UserMapper;
 import com.yun.chatapp.modules.user.model.User;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -26,14 +30,27 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, PrivateMessage> {
 
+    /** 会话内序列号在 Redis 中的自增键前缀：chat:seq:private:{relationKey} */
+    private static final String SEQ_KEY_PREFIX = "chat:seq:private:";
+
+    /** 会话级保存锁前缀：chat:lock:private:{relationKey}，同一会话串行落库 */
+    private static final String SAVE_LOCK_PREFIX = "chat:lock:private:";
+
+    /** 获取会话锁的最长等待时间（秒），避免发送高峰期无谓阻塞 */
+    private static final long SAVE_LOCK_WAIT_SECONDS = 5;
+
     private final UserMapper userMapper;
 
     private final FriendMapper friendMapper;
 
     private final RabbitTemplate rabbitTemplate;
 
+    private final StringRedisTemplate stringRedisTemplate;
+
+    private final RedissonClient redissonClient;
+
     /**
-     * 私聊历史消息：仅好友之间可查看，按时间正序返回
+     * 私聊历史消息：仅好友之间可查看，按会话内序列号正序返回
      */
     public List<PrivateMessage> history(Long friendId) {
         Long userId = BaseContext.getCurrentId();
@@ -45,7 +62,8 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
         }
         return list(new LambdaQueryWrapper<PrivateMessage>()
                 .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
-                .orderByAsc(PrivateMessage::getCreateTime));
+                .orderByAsc(PrivateMessage::getSeqNo)
+                .orderByAsc(PrivateMessage::getId));
     }
 
     private boolean isFriend(Long userId, Long friendId) {
@@ -70,19 +88,75 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
         }
     }
 
+    /**
+     * 严谨新增私聊消息：以「会话关系键」为粒度加分布式锁，把「生成序列号 + 幂等校验 + 落库」
+     * 串行化，杜绝并发下同一会话内消息乱序、序列重复或重复入库。
+     * 序列号生成采用 Redis 原子自增 + 库内最大序列号双重检查，Redis 数据丢失时自动补齐基线。
+     */
     public PrivateMessage savePrivateMessage(Long fromUserId, Long toUserId, String content) {
         validatePrivateMessage(fromUserId, toUserId, content);
 
-        PrivateMessage message = PrivateMessage.builder()
-                .fromUserId(fromUserId)
-                .fromName(lookupNickname(fromUserId))
-                .toUserId(toUserId)
-                .content(content)
-                .relationKey(PrivateMessage.relationKey(fromUserId, toUserId))
-                .createTime(LocalDateTime.now())
-                .build();
-        save(message);
-        return message;
+        String relationKey = PrivateMessage.relationKey(fromUserId, toUserId);
+        RLock lock = redissonClient.getLock(SAVE_LOCK_PREFIX + relationKey);
+        try {
+            if (!lock.tryLock(SAVE_LOCK_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "消息发送排队中，请稍后重试");
+            }
+            Long seqNo = nextSeqNo(relationKey);
+
+            // 幂等兜底：该序列号已存在说明本次保存已落库（如异常重入同一次保存），直接返回既存记录
+            PrivateMessage existing = getOne(new LambdaQueryWrapper<PrivateMessage>()
+                    .eq(PrivateMessage::getRelationKey, relationKey)
+                    .eq(PrivateMessage::getSeqNo, seqNo)
+                    .last("LIMIT 1"));
+            if (existing != null) {
+                return existing;
+            }
+
+            PrivateMessage message = PrivateMessage.builder()
+                    .fromUserId(fromUserId)
+                    .fromName(lookupNickname(fromUserId))
+                    .toUserId(toUserId)
+                    .content(content)
+                    .relationKey(relationKey)
+                    .seqNo(seqNo)
+                    .createTime(LocalDateTime.now())
+                    .build();
+            save(message);
+            return message;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "消息发送被中断，请稍后重试");
+        } finally {
+            if (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+    }
+
+    /**
+     * 生成并返回该会话的下一消息序列号：Redis 原子自增为主、库内当前最大序列号为兜底，
+     * 取两者较大值并回写 Redis，保证序列严格递增、不重复、不跳越库内已有最大值。
+     */
+    private Long nextSeqNo(String relationKey) {
+        String key = SEQ_KEY_PREFIX + relationKey;
+        long dbMax = maxSeqNo(relationKey);
+        long redisNext = stringRedisTemplate.opsForValue().increment(key);
+        long next = Math.max(redisNext, dbMax + 1);
+        if (redisNext < next) {
+            stringRedisTemplate.opsForValue().set(key, String.valueOf(next));
+        }
+        return next;
+    }
+
+    /** 查询该会话库内当前最大序列号（无消息时返回 0） */
+    private long maxSeqNo(String relationKey) {
+        PrivateMessage latest = getOne(new LambdaQueryWrapper<PrivateMessage>()
+                .eq(PrivateMessage::getRelationKey, relationKey)
+                .orderByDesc(PrivateMessage::getSeqNo)
+                .last("LIMIT 1"));
+        Long seqNo = latest == null ? null : latest.getSeqNo();
+        return seqNo == null ? 0L : seqNo;
     }
 
     /**
@@ -100,8 +174,8 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
     }
 
     /**
-     * 标记私聊已读：把好友发给我的、id 不超过 lastId 的消息置为 READED，并向消息队列发送已读事件。
-     * lastId 为前端回传的最近可见消息 id；为空时标记全部未读消息（老客户端兼容）。
+     * 标记私聊已读：把好友发给我的、序列号不超过 lastId 的消息置为 READED，并向消息队列发送已读事件。
+     * lastId 为前端回传的最近可见消息序列号；为空时标记全部未读消息（老客户端兼容）。
      * 消费端 WSS 推送暂未实现，预留。
      */
     public void markAsRead(Long friendId, Long lastId) {
@@ -119,7 +193,7 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
                 .ne(PrivateMessage::getStatus, PrivateMessage.STATUS_READED)
                 .set(PrivateMessage::getStatus, PrivateMessage.STATUS_READED);
         if (lastId != null) {
-            wrapper.le(PrivateMessage::getId, lastId);
+            wrapper.le(PrivateMessage::getSeqNo, lastId);
         }
         update(wrapper);
         MessageReadEvent readEvent = new MessageReadEvent(

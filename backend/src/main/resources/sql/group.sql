@@ -21,9 +21,13 @@ CREATE TABLE group_message (
     sender_id BIGINT NOT NULL,
     sender_name VARCHAR(50),
     content TEXT NOT NULL,
+    seq_no BIGINT NOT NULL DEFAULT 0,
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_group_message_group_time ON group_message (group_id, create_time);
 
 -- 存量库升级：群成员表增加群昵称字段（新库建表已包含）
 ALTER TABLE group_member ADD COLUMN IF NOT EXISTS group_nickname VARCHAR(50);
+
+-- 存量库升级：群消息表增加会话内序列号字段（新库建表已包含）
+ALTER TABLE group_message ADD COLUMN IF NOT EXISTS seq_no BIGINT NOT NULL DEFAULT 0;

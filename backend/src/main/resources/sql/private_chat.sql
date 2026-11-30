@@ -8,6 +8,7 @@ CREATE TABLE private_message (
     content TEXT NOT NULL,
     status VARCHAR(16) NOT NULL,
     relation_key VARCHAR(32),
+    seq_no BIGINT NOT NULL DEFAULT 0,
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_private_message_pair_time ON private_message (from_user_id, to_user_id, create_time);
@@ -35,3 +36,6 @@ CREATE TABLE friend_request (
     handle_time TIMESTAMP
 );
 CREATE INDEX idx_friend_request_to ON friend_request (to_user_id, status);
+
+-- 存量库升级：私聊消息表增加会话内序列号字段（新库建表已包含）
+ALTER TABLE private_message ADD COLUMN IF NOT EXISTS seq_no BIGINT NOT NULL DEFAULT 0;

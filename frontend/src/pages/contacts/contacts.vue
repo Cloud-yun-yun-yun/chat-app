@@ -2,9 +2,59 @@
 import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { pinyin } from 'pinyin-pro'
-import { listFriends } from '../../api/bussiness.js'
+import { listFriends, searchFriend, sendFriendRequest } from '../../api/bussiness.js'
 
 const friendList = ref([]) // [{ friendId, nickname, avatar }]
+
+// ----- 添加好友弹层 -----
+const addFriendVisible = ref(false)
+const searchPhone = ref('')
+const searching = ref(false)
+const searchResult = ref(null) // FriendSearchVO
+const applyMessage = ref('')
+
+// 添加朋友：打开弹层，输手机号搜索
+const handleAddFriend = () => {
+  searchPhone.value = ''
+  searchResult.value = null
+  applyMessage.value = ''
+  addFriendVisible.value = true
+}
+
+// 搜索用户
+const doSearchFriend = async () => {
+  const phone = (searchPhone.value || '').trim()
+  if (!/^1\d{10}$/.test(phone)) {
+    uni.showToast({ title: '手机号格式不正确', icon: 'none' })
+    return
+  }
+  if (searching.value) return
+  searching.value = true
+  try {
+    searchResult.value = await searchFriend(phone)
+  } catch (e) {
+    searchResult.value = null
+  } finally {
+    searching.value = false
+  }
+}
+
+// 发送好友申请
+const doSendRequest = async () => {
+  const phone = (searchPhone.value || '').trim()
+  if (!searchResult.value || searchResult.value.isFriend || searchResult.value.requestSent) return
+  try {
+    await sendFriendRequest({ phone, message: (applyMessage.value || '').trim() })
+    uni.showToast({ title: '好友申请已发送', icon: 'success' })
+    addFriendVisible.value = false
+  } catch (e) {
+    // 错误提示已由 request 统一处理
+  }
+}
+
+const closeAddFriend = () => {
+  addFriendVisible.value = false
+}
 
 // 昵称首字母：英文直接取首个字母；中文取拼音首字母；其他字符归入 '#' 分组
 const getInitial = (name) => {
@@ -80,7 +130,7 @@ onShow(() => {
     <!-- 头部：标题 + 添加 -->
     <view class="page-header">
       <text class="header-title">通讯录</text>
-      <uni-icons type="personadd" size="30" @click="goFriendRequest"></uni-icons>
+      <uni-icons type="personadd" size="30" @click="handleAddFriend"></uni-icons>
     </view>
 
     <!-- 好友列表 -->
@@ -110,6 +160,56 @@ onShow(() => {
         </view>
       </template>
     </scroll-view>
+
+    <!-- 添加朋友弹层 -->
+    <view v-if="addFriendVisible" class="add-friend-mask" @click="closeAddFriend">
+      <view class="add-friend-panel" @click.stop>
+        <view class="panel-title">添加朋友</view>
+        <view class="search-row">
+          <uni-easyinput
+              class="custom-input"
+              v-model="searchPhone"
+              type="number"
+              :maxlength="11"
+              placeholder="请输入对方手机号"
+          />
+          <button class="search-btn" size="mini" :loading="searching" @click="doSearchFriend">搜索</button>
+        </view>
+
+        <template v-if="searchResult">
+          <view class="search-result">
+            <avatar :user="searchResult" :size="88" />
+            <view class="search-main">
+              <text class="search-name">{{ searchResult.nickname }}</text>
+              <view class="search-status">
+                <text v-if="searchResult.isSelf" class="status-text">这是你自己</text>
+                <text v-else-if="searchResult.isFriend" class="status-text">你们已经是好友</text>
+                <text v-else-if="searchResult.requestSent" class="status-text">已发送过申请，等待对方处理</text>
+                <uni-easyinput
+                    v-else
+                    class="custom-input msg-input"
+                    v-model="applyMessage"
+                    maxlength="100"
+                    placeholder="验证消息（可选）"
+                />
+              </view>
+            </view>
+          </view>
+          <button
+              v-if="!searchResult.isSelf && !searchResult.isFriend && !searchResult.requestSent"
+              class="apply-btn"
+              type="primary"
+              @click="doSendRequest"
+          >
+            发送申请
+          </button>
+        </template>
+
+        <view class="panel-buttons">
+          <button class="panel-cancel" @click="closeAddFriend">关闭</button>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -203,5 +303,107 @@ onShow(() => {
 .empty-tip text {
   font-size: 28rpx;
   color: #999999;
+}
+
+/* ---- 添加朋友弹层 ---- */
+.add-friend-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.add-friend-panel {
+  width: 82%;
+  background-color: #ffffff;
+  border-radius: 24rpx;
+  padding: 40rpx 36rpx 24rpx;
+  box-sizing: border-box;
+}
+.panel-title {
+  font-size: 34rpx;
+  font-weight: bold;
+  color: #333333;
+  text-align: center;
+  margin-bottom: 30rpx;
+}
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.search-row .custom-input {
+  flex: 1;
+}
+.search-btn {
+  flex-shrink: 0;
+  margin: 0;
+  background-color: #007aff;
+  color: #ffffff;
+  border-radius: 12rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  padding: 0 32rpx;
+  font-size: 28rpx;
+}
+.search-btn::after {
+  border: none;
+}
+.search-result {
+  display: flex;
+  align-items: center;
+  margin-top: 30rpx;
+  padding: 24rpx;
+  background-color: #f8f9fa;
+  border-radius: 16rpx;
+}
+.search-main {
+  flex: 1;
+  margin-left: 20rpx;
+  min-width: 0;
+}
+.search-name {
+  font-size: 30rpx;
+  color: #333333;
+  font-weight: 500;
+}
+.search-status {
+  margin-top: 8rpx;
+}
+.status-text {
+  font-size: 26rpx;
+  color: #999999;
+}
+.msg-input {
+  margin-top: 8rpx;
+}
+.apply-btn {
+  margin-top: 30rpx;
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 16rpx;
+  font-size: 32rpx;
+  background: linear-gradient(90deg, #007aff, #338cff);
+  border: none;
+}
+.panel-buttons {
+  margin-top: 20rpx;
+}
+.panel-cancel {
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 16rpx;
+  font-size: 32rpx;
+  background-color: #f5f6f8;
+  color: #666666;
+  border: none;
+}
+.panel-cancel::after {
+  border: none;
 }
 </style>

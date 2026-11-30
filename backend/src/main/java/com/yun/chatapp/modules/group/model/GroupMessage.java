@@ -27,5 +27,8 @@ public class GroupMessage {
 
     private String content;
 
+    /** 会话内消息序列号：同一群组下递增排序，群内所有消息的有效排序 id */
+    private Long seqNo;
+
     private LocalDateTime createTime;
 }

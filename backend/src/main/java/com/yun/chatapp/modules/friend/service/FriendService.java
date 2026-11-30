@@ -79,7 +79,7 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
                             .avatar(brief == null ? null : brief.avatar())
                             .lastMessage(latest == null ? null : latest.getContent())
                             .lastMessageTime(latest == null ? null : latest.getCreateTime())
-                            .lastMessageId(latest == null ? null : latest.getId())
+                            .lastMessageId(latest == null ? null : latest.getSeqNo())
                             // 会话列表"已读"标记基于我发出的最后一条消息的状态
                             .lastMessageStatus(lastMine == null ? null : lastMine.getStatus())
                             .unreadCount(unreadMap.getOrDefault(friendId, 0L))
@@ -266,6 +266,7 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
     private PrivateMessage findLatest(Long userId, Long friendId) {
         return privateMessageMapper.selectOne(new LambdaQueryWrapper<PrivateMessage>()
                 .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
+                .orderByDesc(PrivateMessage::getSeqNo)
                 .orderByDesc(PrivateMessage::getId)
                 .last("LIMIT 1"));
     }
@@ -276,6 +277,7 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
                 .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
                 .eq(PrivateMessage::getFromUserId, userId)
                 .eq(PrivateMessage::getToUserId, friendId)
+                .orderByDesc(PrivateMessage::getSeqNo)
                 .orderByDesc(PrivateMessage::getId)
                 .last("LIMIT 1"));
     }
