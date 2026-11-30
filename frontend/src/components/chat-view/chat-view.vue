@@ -36,14 +36,27 @@ const setMessages = (list) => {
   scrollToBottom(false)
 }
 // 追加一条新消息（实时收到 / 乐观插入）：带动画滚到底
+// 同 id 已存在时原位替换而非追加，防止 WS 与服务端响应双路径造成重复气泡
 const pushMessage = (item) => {
-  messages.value.push(item)
+  const idx = messages.value.findIndex((m) => m.id === item.id)
+  if (idx >= 0) {
+    messages.value.splice(idx, 1, item)
+  } else {
+    messages.value.push(item)
+  }
   scrollToBottom()
 }
 // 乐观更新：服务端返回后，用真实记录原位替换临时消息
+// 替换前先剔除列表里同 id 的旧记录（WS 抢先推回的服务端消息），避免临时消息被替换后出现两条重复
 const replaceMessage = (tempId, item) => {
   const idx = messages.value.findIndex((m) => m.id === tempId)
-  if (idx >= 0) messages.value.splice(idx, 1, item)
+  if (idx >= 0) {
+    messages.value = messages.value.filter(
+        (m) => m.id !== item.id || m.id === tempId
+    )
+    const i = messages.value.findIndex((m) => m.id === tempId)
+    messages.value.splice(i, 1, item)
+  }
   scrollToBottom()
 }
 // 发送失败回滚：移除临时消息

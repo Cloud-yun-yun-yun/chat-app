@@ -92,7 +92,8 @@ const bindRealtime = () => {
     const data = raw.data
     if (!data || data.content == null) return
     if (Number(data.groupId) !== Number(groupId.value)) return
-    // 自己发的消息不收（乐观更新已插入本地列表），这里只会是其他成员的消息
+    // 自己发出的消息只走"乐观插入 + HTTP 响应替换"，WS 推回的一律忽略，避免重复追加
+    if (Number(data.senderId) === Number(currentUserId)) return
     await fillUsers([data])
     chatRef.value?.pushMessage(toViewItem(data))
   })
