@@ -90,6 +90,25 @@ const statusLabel = computed(() => {
   return m.status === 'READED' ? '已读' : '已送达'
 })
 
+// 群聊已读人数标签：只在最新一条我方消息上展示"N人已读"
+const latestMineReadLabel = computed(() => {
+  const m = latestMineMsg.value
+  if (!m || !m.readCount) return ''
+  return `${m.readCount}人已读`
+})
+
+// 群已读人数权威覆盖：按消息 id 直接更新对应消息的已读人数（进入页面 / 收到已读事件时调用）
+const updateReadCount = (messageId, readCount) => {
+  const id = Number(messageId)
+  if (!id) return
+  messages.value = messages.value.map((m) => {
+    if (Number(m.id) === id) {
+      return { ...m, readCount: Number(readCount) || 0 }
+    }
+    return m
+  })
+}
+
 // 输入框回车发送，内容交给页面处理
 const handleSend = () => {
   const content = (inputValue.value || '').trim()
@@ -109,7 +128,7 @@ const goBack = () => {
   uni.navigateBack()
 }
 
-defineExpose({ setMessages, pushMessage, replaceMessage, removeMessage, markRead })
+defineExpose({ setMessages, pushMessage, replaceMessage, removeMessage, markRead, updateReadCount })
 </script>
 
 <template>
@@ -143,6 +162,7 @@ defineExpose({ setMessages, pushMessage, replaceMessage, removeMessage, markRead
           :msg="msg"
           :show-nickname="showNickname"
           :status-label="msg.mine && msg.id === latestMineMsg?.id ? statusLabel : ''"
+          :read-count-label="msg.mine && msg.id === latestMineMsg?.id ? latestMineReadLabel : ''"
       />
     </scroll-view>
 

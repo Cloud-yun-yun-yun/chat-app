@@ -75,6 +75,7 @@ const applyRealtimeGroup = async (groupId, data) => {
     avatar: old.avatar || '',
     lastMessage: data.content,
     time: formatTime(data.createTime),
+    unread: (old.unread || 0) + 1,
   })
 }
 
@@ -404,7 +405,7 @@ onShow(() => {
 
         <view class="message-side">
           <text class="message-time">{{ item.time }}</text>
-          <view class="unread-badge" v-if="item.type === 'USER' && item.unread > 0">
+          <view class="unread-badge" v-if="item.unread > 0">
             <text>{{ item.unread > 99 ? '99+' : item.unread }}</text>
           </view>
         </view>

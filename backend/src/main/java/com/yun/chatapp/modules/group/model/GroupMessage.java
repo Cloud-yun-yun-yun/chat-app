@@ -30,5 +30,8 @@ public class GroupMessage {
     /** 会话内消息序列号：同一群组下递增排序，群内所有消息的有效排序 id */
     private Long seqNo;
 
+    /** 已读成员数量：该消息被群内多少成员阅读，默认 0（含发送方时由读取方负责计入） */
+    private Long readCount;
+
     private LocalDateTime createTime;
 }

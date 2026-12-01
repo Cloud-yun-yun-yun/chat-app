@@ -1,11 +1,13 @@
 <script setup>
 defineProps({
-  // 归一化后的消息对象：{ mine, avatar, nickname, content, time, status }
+  // 归一化后的消息对象：{ mine, avatar, nickname, content, time, status, readCount }
   msg: { type: Object, required: true },
   // 左侧（对方）气泡上方是否显示昵称：群聊显示，私聊不显示
   showNickname: { type: Boolean, default: true },
   // 我方最新一条消息的状态标签：'已读' / '已送达'，空字符串则不展示
   statusLabel: { type: String, default: '' },
+  // 群聊我方最后一条消息的已读人数标签：'N人已读'，空字符串则不展示
+  readCountLabel: { type: String, default: '' },
 })
 </script>
 
@@ -20,6 +22,7 @@ defineProps({
       <view class="msg-meta" :class="msg.mine ? 'meta-right' : ''">
         <text class="msg-time">{{ msg.time }}</text>
         <text v-if="statusLabel" class="msg-status">{{ statusLabel }}</text>
+        <text v-if="readCountLabel" class="msg-status">{{ readCountLabel }}</text>
       </view>
     </view>
   </view>

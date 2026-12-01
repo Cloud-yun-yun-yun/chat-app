@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
-import { getGroupMessages, getUserBriefs, getCurrentUser, sendGroupMessage } from '../../api/bussiness.js'
+import { getGroupMessages, getUserBriefs, getCurrentUser, sendGroupMessage, markGroupMessagesRead, getGroupReadCount } from '../../api/bussiness.js'
 import { onMessage } from '../../utils/ws'
 
 const chatRef = ref(null)
@@ -12,6 +12,7 @@ const usersMap = ref({}) // userId -> { nickname, avatar }
 let currentUserId = null
 let unsubscribe = null
 let tempSeq = 0
+let lastMsgId = 0 // 当前展示的最后一条消息 id，作为已读游标
 
 const pad = (n) => (n < 10 ? '0' + n : '' + n)
 
@@ -61,6 +62,7 @@ const toViewItem = (raw) => {
     senderId: raw.senderId,
     content: raw.content,
     time: formatTime(raw.createTime),
+    readCount: raw.readCount,
   }
 }
 
@@ -70,6 +72,26 @@ const loadHistory = async () => {
     const rawList = (await getGroupMessages(groupId.value)) || []
     await fillUsers(rawList)
     chatRef.value?.setMessages(rawList.map(toViewItem))
+    // 进入群聊页即视为已读：以最后一条消息 id 为已读游标，推动服务端记录与队列通知
+    const lastId = rawList.reduce((max, r) => Math.max(max, Number(r.id) || 0), 0)
+    if (lastId > 0) {
+      lastMsgId = lastId
+      markGroupMessagesRead(groupId.value, lastId).catch(() => {})
+      loadReadCount(lastId)
+    }
+  } catch (e) {
+    // 错误提示已由 request 统一处理
+  }
+}
+
+// 拉取权威已读人数：返回 { messageId, readCount }，按 messageId 直接覆盖对应消息的已读人数
+const loadReadCount = async (messageId) => {
+  if (!messageId) return
+  try {
+    const vo = await getGroupReadCount(groupId.value, messageId)
+    if (vo && vo.messageId != null) {
+      chatRef.value?.updateReadCount(vo.messageId, vo.readCount != null ? vo.readCount : 0)
+    }
   } catch (e) {
     // 错误提示已由 request 统一处理
   }
@@ -85,17 +107,30 @@ const loadCurrentUser = async () => {
   }
 }
 
-// 订阅当前群聊实时消息
+// 订阅当前群聊实时消息：新消息 + 群成员已读事件
 const bindRealtime = () => {
   unsubscribe = onMessage(async (raw) => {
-    if (!raw || raw.type !== 'CHAT' || raw.chatType !== 'GROUP') return
+    if (!raw || raw.chatType !== 'GROUP') return
+    const gId = Number(groupId.value)
+    if (raw.type === 'READ') {
+      // 群内其他成员已读：实时刷新最后一条消息的已读人数
+      const data = raw.data
+      if (!data || Number(data.groupId) !== gId) return
+      loadReadCount(lastMsgId)
+      return
+    }
+    if (raw.type !== 'CHAT') return
     const data = raw.data
     if (!data || data.content == null) return
-    if (Number(data.groupId) !== Number(groupId.value)) return
+    if (Number(data.groupId) !== gId) return
     // 自己发出的消息只走"乐观插入 + HTTP 响应替换"，WS 推回的一律忽略，避免重复追加
     if (Number(data.senderId) === Number(currentUserId)) return
     await fillUsers([data])
     chatRef.value?.pushMessage(toViewItem(data))
+    // 正在群聊页内收到消息即视为已读：推进已读游标并刷新权威已读人数
+    lastMsgId = Number(data.id)
+    markGroupMessagesRead(gId, lastMsgId).catch(() => {})
+    loadReadCount(lastMsgId)
   })
 }
 
@@ -123,6 +158,10 @@ const handleSend = async (content) => {
     const saved = await sendGroupMessage(groupId.value, content)
     await fillUsers([saved])
     chatRef.value?.replaceMessage(tempId, toViewItem(saved))
+    // 自己发送后即视为已读：推进已读游标并刷新最后一条消息的已读人数
+    lastMsgId = Number(saved.id)
+    markGroupMessagesRead(groupId.value, lastMsgId).catch(() => {})
+    loadReadCount(lastMsgId)
   } catch (e) {
     chatRef.value?.removeMessage(tempId)
     uni.showToast({ title: '发送失败，请稍后重试', icon: 'none' })

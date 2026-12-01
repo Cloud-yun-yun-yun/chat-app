@@ -10,6 +10,7 @@ import com.yun.chatapp.modules.group.model.GroupInfoVO;
 import com.yun.chatapp.modules.group.model.GroupJoinDTO;
 import com.yun.chatapp.modules.group.model.UpdateGroupNicknameDTO;
 import com.yun.chatapp.modules.group.model.GroupMessage;
+import com.yun.chatapp.modules.group.model.GroupReadCountVO;
 import com.yun.chatapp.modules.group.service.GroupInfoService;
 import com.yun.chatapp.modules.group.service.GroupMessageService;
 import java.util.List;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -68,6 +70,25 @@ public class GroupController {
     public Result<GroupMessage> sendMessage(@RequestBody Message message) {
         Long userId = BaseContext.getCurrentId();
         return Result.success(groupMessageService.sendGroupMessage(userId, message.groupId(), message.content()));
+    }
+
+    /**
+     * 标记群消息已读：lastMessageId 为已读游标，进入群聊页面 / 收到新消息时由前端调用。
+     */
+    @PostMapping("/{groupId}/read")
+    public Result<String> markGroupMessageRead(@PathVariable Long groupId,
+                                               @RequestParam(required = false) Long lastMessageId) {
+        groupMessageService.markGroupRead(groupId, lastMessageId);
+        return Result.success("已读");
+    }
+
+    /**
+     * 查询群消息已读人数（权威）：返回 { messageId, readCount }，前端按 messageId 直接覆盖对应消息的已读人数。
+     */
+    @GetMapping("/{groupId}/read-count")
+    public Result<GroupReadCountVO> groupReadCount(@PathVariable Long groupId,
+                                                   @RequestParam(required = false) Long lastMessageId) {
+        return Result.success(groupMessageService.countGroupRead(groupId, lastMessageId));
     }
 
     @GetMapping("/{groupId}/detail")

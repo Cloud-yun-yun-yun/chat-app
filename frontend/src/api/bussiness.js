@@ -84,6 +84,19 @@ export const getGroupMessages = (groupId) =>
 export const sendGroupMessage = (groupId, content) =>
   request({ url: '/api/group/send', method: 'POST', data: { groupId, content } })
 
+// 标记群消息已读：lastMessageId 为已读游标，进入群聊页 / 收到新消息时调用
+export const markGroupMessagesRead = (groupId, lastMessageId) =>
+  request({
+    url: `/api/group/${groupId}/read${lastMessageId == null ? '' : `?lastMessageId=${lastMessageId}`}`,
+    method: 'POST',
+  })
+
+// 查询群消息已读人数（权威）：返回 { messageId, readCount }，按 messageId 直接覆盖对应消息的已读人数
+export const getGroupReadCount = (groupId, lastMessageId) =>
+  request({
+    url: `/api/group/${groupId}/read-count${lastMessageId == null ? '' : `?lastMessageId=${lastMessageId}`}`,
+  })
+
 // 群聊详情（成员列表 / 邀请码 / 我的昵称）
 export const getGroupDetail = (groupId) =>
   request({ url: `/api/group/${groupId}/detail` })
