@@ -28,7 +28,10 @@ public class PrivateMessageConsumer {
                 .chatType(ChatType.USER.code())
                 .senderId(saved.getFromUserId())
                 .toUserId(saved.getToUserId())
+                .msgType(saved.getMsgType())
                 .content(saved.getContent())
+                .audio(saved.getAudio())
+                .audioDuration(saved.getAudioDuration())
                 .data(saved)
                 .build();
         // 只推接收方；发送方已在前端本地乐观更新（刷新页面时按历史消息重新拉取）

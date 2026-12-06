@@ -30,7 +30,10 @@ public class GroupMessageConsumer {
                 .chatType(ChatType.GROUP.code())
                 .groupId(saved.getGroupId())
                 .senderId(saved.getSenderId())
+                .msgType(saved.getMsgType())
                 .content(saved.getContent())
+                .audio(saved.getAudio())
+                .audioDuration(saved.getAudioDuration())
                 .data(saved)
                 .build();
         // 推送给除发送者外的群成员；发送方本地上行已乐观插入

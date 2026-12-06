@@ -31,6 +31,12 @@ public class PrivateMessage implements Serializable {
     /** 已读：接收方已读 */
     public static final String STATUS_READED = "READED";
 
+    /** 消息类型：文本 */
+    public static final String MSG_TYPE_TEXT = "TEXT";
+
+    /** 消息类型：语音 */
+    public static final String MSG_TYPE_AUDIO = "AUDIO";
+
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -41,6 +47,16 @@ public class PrivateMessage implements Serializable {
     private Long toUserId;
 
     private String content;
+
+    /** 消息类型：TEXT=文本 AUDIO=语音，默认文本 */
+    @Builder.Default
+    private String msgType = MSG_TYPE_TEXT;
+
+    /** 语音文件 key：消息类型为 AUDIO 时必填，如 audio/xxx.m4a */
+    private String audio;
+
+    /** 语音时长（秒）：消息类型为 AUDIO 时使用，用于播放气泡展示 */
+    private Integer audioDuration;
 
     /** 送达状态，默认处理中，new 与 builder 两种方式都生效 */
     @Builder.Default

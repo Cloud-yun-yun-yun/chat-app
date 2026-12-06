@@ -50,6 +50,9 @@ const toViewItem = (raw) => {
     avatar: mine ? myAvatar.value : friendAvatar.value,
     nickname: mine ? myNickname.value : friendName.value,
     content: raw.content,
+    msgType: raw.msgType || 'TEXT',
+    audio: raw.audio,
+    audioDuration: raw.audioDuration,
     time: formatTime(raw.createTime),
     status: raw.status,
   }
@@ -100,7 +103,7 @@ const bindRealtime = () => {
     }
     if (raw.type !== 'CHAT') return
     const data = raw.data
-    if (!data || data.content == null) return
+    if (!data || data.id == null) return
     const fromId = Number(data.fromUserId)
     const toId = Number(data.toUserId)
     const relevant =
@@ -129,6 +132,27 @@ const handleSend = async (content) => {
   })
   try {
     const saved = await sendPrivateMessage(Number(friendId.value), content)
+    chatRef.value?.replaceMessage(tempId, toViewItem(saved))
+  } catch (e) {
+    chatRef.value?.removeMessage(tempId)
+    uni.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
+  }
+}
+
+// 发送语音：uploadAudio({key,url,duration}) 已由 chat-view 从 recorder util 获得
+const handleSendAudio = async ({ key, duration }) => {
+  const tempId = 'tmp-' + Date.now() + '-' + tempSeq++
+  chatRef.value?.pushMessage({
+    id: tempId,
+    mine: true,
+    msgType: 'AUDIO',
+    audio: key,
+    audioDuration: duration,
+    time: formatTime(new Date().toISOString()),
+    status: 'DELIVERED',
+  })
+  try {
+    const saved = await sendPrivateMessage(Number(friendId.value), '', 'AUDIO', key, duration)
     chatRef.value?.replaceMessage(tempId, toViewItem(saved))
   } catch (e) {
     chatRef.value?.removeMessage(tempId)
@@ -194,5 +218,6 @@ onUnload(() => {
       :show-nickname="false"
       @right-click="openMenu"
       @send="handleSend"
+      @send-audio="handleSendAudio"
   />
 </template>

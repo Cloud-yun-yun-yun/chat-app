@@ -61,6 +61,9 @@ const toViewItem = (raw) => {
     avatar: user.avatar || '',
     senderId: raw.senderId,
     content: raw.content,
+    msgType: raw.msgType || 'TEXT',
+    audio: raw.audio,
+    audioDuration: raw.audioDuration,
     time: formatTime(raw.createTime),
     readCount: raw.readCount,
   }
@@ -121,7 +124,7 @@ const bindRealtime = () => {
     }
     if (raw.type !== 'CHAT') return
     const data = raw.data
-    if (!data || data.content == null) return
+    if (!data || data.id == null) return
     if (Number(data.groupId) !== gId) return
     // 自己发出的消息只走"乐观插入 + HTTP 响应替换"，WS 推回的一律忽略，避免重复追加
     if (Number(data.senderId) === Number(currentUserId)) return
@@ -168,6 +171,34 @@ const handleSend = async (content) => {
   }
 }
 
+// 发送语音：uploadAudio({key,url,duration}) 已由 chat-view 从 recorder util 获得
+const handleSendAudio = async ({ key, duration }) => {
+  const tempId = 'tmp-' + Date.now() + '-' + tempSeq++
+  chatRef.value?.pushMessage({
+    id: tempId,
+    mine: true,
+    nickname: '我',
+    avatar: '',
+    senderId: currentUserId,
+    msgType: 'AUDIO',
+    audio: key,
+    audioDuration: duration,
+    time: formatTime(new Date().toISOString()),
+  })
+  try {
+    const saved = await sendGroupMessage(groupId.value, '', 'AUDIO', key, duration)
+    await fillUsers([saved])
+    chatRef.value?.replaceMessage(tempId, toViewItem(saved))
+    // 自己发送后即视为已读：推进已读游标并刷新最后一条消息的已读人数
+    lastMsgId = Number(saved.id)
+    markGroupMessagesRead(groupId.value, lastMsgId).catch(() => {})
+    loadReadCount(lastMsgId)
+  } catch (e) {
+    chatRef.value?.removeMessage(tempId)
+    uni.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
+  }
+}
+
 onLoad(async (query) => {
   groupId.value = query.groupId || ''
   groupName.value = decodeURIComponent(query.groupName || '群聊')
@@ -192,5 +223,6 @@ onUnload(() => {
       :show-nickname="true"
       @right-click="openGroupDetail"
       @send="handleSend"
+      @send-audio="handleSendAudio"
   />
 </template>

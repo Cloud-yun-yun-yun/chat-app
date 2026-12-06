@@ -1,8 +1,9 @@
-package com.yun.chatapp.modules.WebSocketChat;
+package com.yun.chatapp.modules.WebSocketChat.consumer;
 
 import com.yun.chatapp.common.config.RabbitMQConfig;
 import com.yun.chatapp.common.model.ChatType;
 import com.yun.chatapp.common.model.Message;
+import com.yun.chatapp.modules.WebSocketChat.ChatHandler;
 import com.yun.chatapp.modules.WebSocketChat.netty.ChatHandlerNetty;
 import com.yun.chatapp.modules.group.model.GroupMessage;
 import com.yun.chatapp.modules.group.model.GroupReadEvent;
@@ -33,7 +34,10 @@ public class GroupMessageConsumer {
                 .chatType(ChatType.GROUP.code())
                 .groupId(saved.getGroupId())
                 .senderId(saved.getSenderId())
+                .msgType(saved.getMsgType())
                 .content(saved.getContent())
+                .audio(saved.getAudio())
+                .audioDuration(saved.getAudioDuration())
                 .data(saved)
                 .build();
         // 推送给除发送者外的群成员；发送方本地上行已乐观插入

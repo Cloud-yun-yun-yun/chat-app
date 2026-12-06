@@ -73,12 +73,19 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
         return count != null && count > 0;
     }
 
-    public void validatePrivateMessage(Long fromUserId, Long toUserId, String content) {
+    public void validatePrivateMessage(Long fromUserId, Long toUserId, String msgType, String content, String audio) {
         if (toUserId == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "缺少目标用户");
         }
         if (toUserId.equals(fromUserId)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "不能给自己发送消息");
+        }
+        String type = normalizeMsgType(msgType);
+        if (PrivateMessage.MSG_TYPE_AUDIO.equals(type)) {
+            if (!StringUtils.hasText(audio)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "语音消息缺少音频文件");
+            }
+            return;
         }
         if (!StringUtils.hasText(content)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "消息内容不能为空");
@@ -88,13 +95,18 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
         }
     }
 
+    private String normalizeMsgType(String msgType) {
+        return StringUtils.hasText(msgType) ? msgType : PrivateMessage.MSG_TYPE_TEXT;
+    }
+
     /**
      * 严谨新增私聊消息：以「会话关系键」为粒度加分布式锁，把「生成序列号 + 幂等校验 + 落库」
      * 串行化，杜绝并发下同一会话内消息乱序、序列重复或重复入库。
      * 序列号生成采用 Redis 原子自增 + 库内最大序列号双重检查，Redis 数据丢失时自动补齐基线。
      */
-    public PrivateMessage savePrivateMessage(Long fromUserId, Long toUserId, String content) {
-        validatePrivateMessage(fromUserId, toUserId, content);
+    public PrivateMessage savePrivateMessage(Long fromUserId, Long toUserId,
+                                             String msgType, String content, String audio, Integer audioDuration) {
+        validatePrivateMessage(fromUserId, toUserId, msgType, content, audio);
 
         String relationKey = PrivateMessage.relationKey(fromUserId, toUserId);
         RLock lock = redissonClient.getLock(SAVE_LOCK_PREFIX + relationKey);
@@ -118,6 +130,9 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
                     .fromName(lookupNickname(fromUserId))
                     .toUserId(toUserId)
                     .content(content)
+                    .msgType(normalizeMsgType(msgType))
+                    .audio(audio)
+                    .audioDuration(audioDuration)
                     .relationKey(relationKey)
                     .seqNo(seqNo)
                     .createTime(LocalDateTime.now())
@@ -162,8 +177,9 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
     /**
      * 发送私聊：写路径上完成校验与落库，把已保存的消息发布到队列，由消费者负责推送。
      */
-    public PrivateMessage sendPrivateMessage(Long fromUserId, Long toUserId, String content) {
-        PrivateMessage saved = savePrivateMessage(fromUserId, toUserId, content);
+    public PrivateMessage sendPrivateMessage(Long fromUserId, Long toUserId,
+                                             String msgType, String content, String audio, Integer audioDuration) {
+        PrivateMessage saved = savePrivateMessage(fromUserId, toUserId, msgType, content, audio, audioDuration);
         // 落库成功即代表已送达（DELIVERED），更新后再发布到队列，保证消费者拿到的是最新状态
         update(new LambdaUpdateWrapper<PrivateMessage>()
                 .eq(PrivateMessage::getId, saved.getId())

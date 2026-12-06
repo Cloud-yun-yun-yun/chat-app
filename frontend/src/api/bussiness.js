@@ -81,8 +81,8 @@ export const getGroupMessages = (groupId) =>
   request({ url: `/api/group/${groupId}/messages` })
 
 // 发送群聊消息：HTTP 入队，由 MQ 消费者推送给除发送者外的群成员
-export const sendGroupMessage = (groupId, content) =>
-  request({ url: '/api/group/send', method: 'POST', data: { groupId, content } })
+export const sendGroupMessage = (groupId, content, msgType, audio, audioDuration) =>
+  request({ url: '/api/group/send', method: 'POST', data: { groupId, content, msgType, audio, audioDuration } })
 
 // 标记群消息已读：lastMessageId 为已读游标，进入群聊页 / 收到新消息时调用
 export const markGroupMessagesRead = (groupId, lastMessageId) =>
@@ -143,5 +143,84 @@ export const markPrivateMessagesRead = (friendId, lastId) =>
   })
 
 // 发送私聊消息：HTTP 入队，由 MQ 消费者推送给收发双方
-export const sendPrivateMessage = (toUserId, content) =>
-  request({ url: '/api/friend/send', method: 'POST', data: { toUserId, content } })
+export const sendPrivateMessage = (toUserId, content, msgType, audio, audioDuration) =>
+  request({ url: '/api/friend/send', method: 'POST', data: { toUserId, content, msgType, audio, audioDuration } })
+
+// ========== 对象存储模块 ==========
+
+// 上传文件到对象存储：dir 指定存放目录（audio 为语音），返回 { key, url }
+export const uploadToObjectStorage = (filePath, dir) => {
+  // H5 录音场景传入 File/Blob 对象：uni.uploadFile 只收字符串路径，
+  // 对象类型走原生 XMLHttpRequest 上传，避免类型校验报错
+  if (typeof Blob !== 'undefined' && filePath instanceof Blob) {
+    return uploadBlob(filePath, dir)
+  }
+  return uploadByUni(filePath, dir)
+}
+
+// 浏览器 Blob/File 上传：拼 FormData 走 /api/upload，与 uni.uploadFile 字段完全一致
+function uploadBlob(file, dir) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', '/api/upload')
+    const token = uni.getStorageSync('token')
+    if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token)
+    xhr.onreadystatechange = () => {
+      if (xhr.readyState !== 4) return
+      try {
+        const body = JSON.parse(xhr.responseText)
+        if (xhr.status >= 200 && xhr.status < 300 && body && body.code === 1 && body.data && body.data.key) {
+          resolve(body.data)
+        } else {
+          uni.showToast({ title: (body && body.msg) || '上传失败', icon: 'none' })
+          reject(body || new Error('upload fail'))
+        }
+      } catch (e) {
+        uni.showToast({ title: '网络异常，请稍后重试', icon: 'none' })
+        reject(e)
+      }
+    }
+    xhr.onerror = () => {
+      uni.showToast({ title: '网络异常，请稍后重试', icon: 'none' })
+      reject(new Error('upload fail'))
+    }
+    const form = new FormData()
+    form.append('dir', dir)
+    // 带文件名上传，供服务端按 Content-Type/魔数识别格式
+    form.append('file', file, file.name || 'voice.webm')
+    xhr.send(form)
+  })
+}
+
+// 字符串临时路径（图片/头像等）：走 uni.uploadFile
+function uploadByUni(filePath, dir) {
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: '/api/upload',
+      filePath,
+      name: 'file',
+      formData: { dir },
+      header: {
+        Authorization: uni.getStorageSync('token')
+          ? 'Bearer ' + uni.getStorageSync('token')
+          : '',
+      },
+      success: (res) => {
+        const body = JSON.parse(res.data)
+        if (body && body.code === 1 && body.data && body.data.key) {
+          resolve(body.data)
+        } else {
+          uni.showToast({ title: (body && body.msg) || '上传失败', icon: 'none' })
+          reject(body)
+        }
+      },
+      fail: () => {
+        uni.showToast({ title: '网络异常，请稍后重试', icon: 'none' })
+        reject(new Error('upload fail'))
+      },
+    })
+  })
+}
+
+// 上传语音文件：固定落到 audio 目录，返回 { key, url }
+export const uploadAudio = (filePath) => uploadToObjectStorage(filePath, 'audio')

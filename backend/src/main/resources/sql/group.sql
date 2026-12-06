@@ -20,7 +20,10 @@ CREATE TABLE group_message (
     group_id BIGINT NOT NULL,
     sender_id BIGINT NOT NULL,
     sender_name VARCHAR(50),
-    content TEXT NOT NULL,
+    content TEXT,
+    msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT',
+    audio VARCHAR(255),
+    audio_duration INT,
     seq_no BIGINT NOT NULL DEFAULT 0,
     read_count BIGINT NOT NULL DEFAULT 0,
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -35,3 +38,8 @@ ALTER TABLE group_message ADD COLUMN IF NOT EXISTS seq_no BIGINT NOT NULL DEFAUL
 
 -- 存量库升级：群消息表增加已读数量字段（新库建表已包含）
 ALTER TABLE group_message ADD COLUMN IF NOT EXISTS read_count BIGINT NOT NULL DEFAULT 0;
+
+-- 存量库升级：群消息表增加消息类型、语音文件与语音时长字段（TEXT=文本 AUDIO=语音，新库建表已包含）
+ALTER TABLE group_message ADD COLUMN IF NOT EXISTS msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT';
+ALTER TABLE group_message ADD COLUMN IF NOT EXISTS audio VARCHAR(255);
+ALTER TABLE group_message ADD COLUMN IF NOT EXISTS audio_duration INT;

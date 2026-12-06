@@ -73,13 +73,21 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
      * 杜绝并发下同一群聊消息乱序、序列重复或重复入库。已读数量初始为 1，即发送者本人已读。
      * 序列号生成采用 Redis 原子自增 + 库内最大序列号双重检查，Redis 数据丢失时自动补齐基线。
      */
-    public GroupMessage saveGroupMessage(Long userId, Long groupId, String content) {
+    public GroupMessage saveGroupMessage(Long userId, Long groupId,
+                                         String msgType, String content, String audio, Integer audioDuration) {
         checkMember(groupId, userId);
-        if (!StringUtils.hasText(content)) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "消息内容不能为空");
-        }
-        if (SensitiveWordHelper.contains(content)) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "消息包含违规词汇");
+        String type = normalizeMsgType(msgType);
+        if (GroupMessage.MSG_TYPE_AUDIO.equals(type)) {
+            if (!StringUtils.hasText(audio)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "语音消息缺少音频文件");
+            }
+        } else {
+            if (!StringUtils.hasText(content)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "消息内容不能为空");
+            }
+            if (SensitiveWordHelper.contains(content)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "消息包含违规词汇");
+            }
         }
 
         RLock lock = redissonClient.getLock(SAVE_LOCK_PREFIX + groupId);
@@ -103,6 +111,9 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
                     .senderId(userId)
                     .senderName(lookupGroupNickname(groupId, userId))
                     .content(content)
+                    .msgType(normalizeMsgType(msgType))
+                    .audio(audio)
+                    .audioDuration(audioDuration)
                     .seqNo(seqNo)
                     .readCount(1L)
                     .createTime(LocalDateTime.now())
@@ -147,10 +158,15 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
     /**
      * 发送群聊消息：写路径上完成校验与落库，把已保存的消息发布到队列，由消费者推送给群成员。
      */
-    public GroupMessage sendGroupMessage(Long userId, Long groupId, String content) {
-        GroupMessage saved = saveGroupMessage(userId, groupId, content);
+    public GroupMessage sendGroupMessage(Long userId, Long groupId,
+                                         String msgType, String content, String audio, Integer audioDuration) {
+        GroupMessage saved = saveGroupMessage(userId, groupId, msgType, content, audio, audioDuration);
         rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_GROUP, saved);
         return saved;
+    }
+
+    private String normalizeMsgType(String msgType) {
+        return StringUtils.hasText(msgType) ? msgType : GroupMessage.MSG_TYPE_TEXT;
     }
 
     /**

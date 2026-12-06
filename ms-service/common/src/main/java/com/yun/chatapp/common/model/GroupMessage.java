@@ -22,6 +22,12 @@ import lombok.NoArgsConstructor;
 @TableName("group_message")
 public class GroupMessage implements Serializable {
 
+    /** 消息类型：文本 */
+    public static final String MSG_TYPE_TEXT = "TEXT";
+
+    /** 消息类型：语音 */
+    public static final String MSG_TYPE_AUDIO = "AUDIO";
+
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -32,6 +38,16 @@ public class GroupMessage implements Serializable {
     private String senderName;
 
     private String content;
+
+    /** 消息类型：TEXT=文本 AUDIO=语音，默认文本 */
+    @Builder.Default
+    private String msgType = MSG_TYPE_TEXT;
+
+    /** 语音文件 key：消息类型为 AUDIO 时必填，如 audio/xxx.m4a */
+    private String audio;
+
+    /** 语音时长（秒）：消息类型为 AUDIO 时使用，用于播放气泡展示 */
+    private Integer audioDuration;
 
     /** 群内消息序列号：同一群组下递增排序，群内所有消息的有效排序 id */
     private Long seqNo;

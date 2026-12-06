@@ -70,7 +70,9 @@ public class FriendController {
     @PostMapping("/send")
     public Result<PrivateMessage> sendMessage(@RequestBody Message message) {
         Long userId = BaseContext.getCurrentId();
-        return Result.success(privateMessageService.sendPrivateMessage(userId, message.toUserId(), message.content()));
+        return Result.success(privateMessageService.sendPrivateMessage(
+                userId, message.toUserId(), message.msgType(), message.content(),
+                message.audio(), message.audioDuration()));
     }
 
     @PutMapping("/{friendId}/read")

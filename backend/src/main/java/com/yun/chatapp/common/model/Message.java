@@ -9,5 +9,8 @@ public record Message(
         Long senderId,
         Long groupId,
         Long toUserId,
+        String msgType,
         String content,
+        String audio,
+        Integer audioDuration,
         Object data) {}

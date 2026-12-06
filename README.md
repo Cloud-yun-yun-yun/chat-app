@@ -18,12 +18,19 @@ chat-app/
 └── ms-service/               # 微服务版后端（多模块聚合工程）
     ├── common/               # 公共模块：统一返回、异常、拦截器、消息契约等
     ├── gateway-service/      # 网关（8090）：统一外部入口，按路径路由
-    ├── user-service/         # 用户服务（8081）：登录、用户资料、跨服务用户信息
+    ├── user-service/         # 用户服务（8095）：登录、用户资料、跨服务用户信息
     ├── relation-service/     # 关系服务（8091）：好友、好友申请、私聊消息
     ├── websocket-service/    # WebSocket 服务（8092 / WS 8878）：Netty 消息推送
     ├── file-service/         # 文件服务（8093）：MinIO 上传/回显
     └── group-service/        # 群聊服务（8094）：群信息、成员、群消息
 ```
+
+## 核心链路（异步实时消息推送 / 已读未读）
+
+- **建连**：前端携带 token 连接 `ws://<gateway域名>:8878/ws/chat?token=xxx`，websocket-service 通过 Redis 登录态校验后建立连接，并把 `userId → Channel` 注册到内存映射，重复登录时新连接顶掉旧连接。
+- **发送（写链路）**：发送方经网关走 HTTP 接口上报消息到 relation-service / group-service；服务端以「会话 / 群」为粒度上 Redisson 分布式锁，配合 Redis 原子自增序列号完成「生成 seq + 幂等校验 + 落库」，保证同会话消息有序不重；落库成功即发布 RabbitMQ。
+- **推送（读链路）**：websocket-service 订阅队列，由 Netty 直接推送给在线接收方（群聊广播给除发送者外的其他成员）、发送方则前端本地乐观更新，刷新页面时按历史消息接口回捞；MQ 与 WS 解耦，落库即算送达（DELIVERED），推送过程完全异步，不阻塞发送请求。
+- **已读未读**：私聊收到消息后前端调标记已读接口，服务端把「对方发来且 seq ≤ lastId」的消息置为 READED 并发布已读事件，WS 把 READ 回执推给对方，对方实时将自己发出的消息标为已读；群聊用 Redis 哈希 `chat:read:group:{groupId}` 记录每个成员已读到的最新消息 id，标记已读时更新游标并广播已读事件，其他成员据此实时刷新最后一条消息的已读人数。
 
 ## 数据库
 

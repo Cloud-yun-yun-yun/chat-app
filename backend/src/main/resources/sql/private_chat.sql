@@ -5,7 +5,10 @@ CREATE TABLE private_message (
     from_user_id BIGINT NOT NULL,
     from_name VARCHAR(50),
     to_user_id BIGINT NOT NULL,
-    content TEXT NOT NULL,
+    content TEXT,
+    msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT',
+    audio VARCHAR(255),
+    audio_duration INT,
     status VARCHAR(16) NOT NULL,
     relation_key VARCHAR(32),
     seq_no BIGINT NOT NULL DEFAULT 0,
@@ -39,3 +42,8 @@ CREATE INDEX idx_friend_request_to ON friend_request (to_user_id, status);
 
 -- 存量库升级：私聊消息表增加会话内序列号字段（新库建表已包含）
 ALTER TABLE private_message ADD COLUMN IF NOT EXISTS seq_no BIGINT NOT NULL DEFAULT 0;
+
+-- 存量库升级：私聊消息表增加消息类型、语音文件与语音时长字段（TEXT=文本 AUDIO=语音，新库建表已包含）
+ALTER TABLE private_message ADD COLUMN IF NOT EXISTS msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT';
+ALTER TABLE private_message ADD COLUMN IF NOT EXISTS audio VARCHAR(255);
+ALTER TABLE private_message ADD COLUMN IF NOT EXISTS audio_duration INT;

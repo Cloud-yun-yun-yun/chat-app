@@ -69,7 +69,9 @@ public class GroupController {
     @PostMapping("/send")
     public Result<GroupMessage> sendMessage(@RequestBody Message message) {
         Long userId = BaseContext.getCurrentId();
-        return Result.success(groupMessageService.sendGroupMessage(userId, message.groupId(), message.content()));
+        return Result.success(groupMessageService.sendGroupMessage(
+                userId, message.groupId(), message.msgType(), message.content(),
+                message.audio(), message.audioDuration()));
     }
 
     /**

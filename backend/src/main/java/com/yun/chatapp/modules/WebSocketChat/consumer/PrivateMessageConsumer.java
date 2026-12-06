@@ -1,8 +1,9 @@
-package com.yun.chatapp.modules.WebSocketChat;
+package com.yun.chatapp.modules.WebSocketChat.consumer;
 
 import com.yun.chatapp.common.config.RabbitMQConfig;
 import com.yun.chatapp.common.model.ChatType;
 import com.yun.chatapp.common.model.Message;
+import com.yun.chatapp.modules.WebSocketChat.ChatHandler;
 import com.yun.chatapp.modules.WebSocketChat.netty.ChatHandlerNetty;
 import com.yun.chatapp.modules.friend.model.MessageReadEvent;
 import com.yun.chatapp.modules.friend.model.PrivateMessage;
@@ -30,7 +31,10 @@ public class PrivateMessageConsumer {
                 .chatType(ChatType.USER.code())
                 .senderId(saved.getFromUserId())
                 .toUserId(saved.getToUserId())
+                .msgType(saved.getMsgType())
                 .content(saved.getContent())
+                .audio(saved.getAudio())
+                .audioDuration(saved.getAudioDuration())
                 .data(saved)
                 .build();
         // 只推接收方；发送方已在前端本地乐观更新（刷新页面时按历史消息重新拉取）
