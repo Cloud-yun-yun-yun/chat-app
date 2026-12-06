@@ -11,5 +11,6 @@ public record GroupInfoVO(
         String inviteCode,
         LocalDateTime createTime,
         String lastMessage,
-        LocalDateTime lastMessageTime) {
+        LocalDateTime lastMessageTime,
+        Long unreadCount) {
 }

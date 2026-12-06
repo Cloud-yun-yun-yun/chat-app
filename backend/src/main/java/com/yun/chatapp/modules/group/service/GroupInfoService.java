@@ -40,6 +40,8 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
 
     private final UserService userService;
 
+    private final GroupMessageService groupMessageService;
+
     @Transactional
     public GroupInfoVO createGroup(GroupInfoDTO dto) {
         String groupName = dto.groupName();
@@ -100,6 +102,9 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
                 .stream()
                 .collect(Collectors.toMap(GroupMessage::getGroupId, m -> m, (m1, m2) -> m1));
 
+        // 群聊未读数：未读 = 群最大序列号 - 我方已读序列号（纯 Redis 计算，chat:seq:group 自增键 与 chat:read:group 哈希做差）
+        Map<Long, Long> unreadByGroup = groupMessageService.listUnreadCounts(userId, groupIds);
+
         return groups.stream()
                 .map(group -> {
                     GroupMessage latest = latestByGroup.get(group.getId());
@@ -111,6 +116,7 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
                             .createTime(group.getCreateTime())
                             .lastMessage(latest == null ? null : latest.getContent())
                             .lastMessageTime(latest == null ? null : latest.getCreateTime())
+                            .unreadCount(unreadByGroup.getOrDefault(group.getId(), 0L))
                             .build();
                 })
                 .sorted(Comparator.comparing(GroupInfoVO::lastMessageTime,

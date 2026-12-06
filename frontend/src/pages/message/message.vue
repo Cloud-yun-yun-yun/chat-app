@@ -174,6 +174,7 @@ const loadAll = async () => {
     lastMessage: g.lastMessage || '',
     time: formatTime(g.lastMessageTime),
     sort: sortTime(g.lastMessageTime),
+    unread: g.unreadCount || 0,
   }))
   chatList.push(...(friends || []).map((f) => ({
     type: 'USER',
@@ -188,7 +189,7 @@ const loadAll = async () => {
   })))
   chatList.sort((a, b) => b.sort - a.sort)
   messageList.value = chatList
-
+  console.log(messageList.value)
   friendList.value = (friends || []).map((f) => ({
     friendId: f.friendId,
     nickname: f.nickname,

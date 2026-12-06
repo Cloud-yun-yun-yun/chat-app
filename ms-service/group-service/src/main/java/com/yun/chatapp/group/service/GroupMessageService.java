@@ -17,6 +17,8 @@ import com.yun.chatapp.group.model.GroupReadCountVO;
 import com.yun.chatapp.group.model.UserBriefVO;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,7 +46,7 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
     /** 获取群聊锁的最大等待时间（秒），避免发送高峰期无谓阻塞 */
     private static final long SAVE_LOCK_WAIT_SECONDS = 5;
 
-    /** 群成员已读游标在 Redis 中的哈希键前缀：chat:read:group:{groupId}，字段为 userId，值为已读的最新消息 id */
+    /** 群成员已读游标在 Redis 中的哈希键前缀：chat:read:group:{groupId}，字段为 userId，值为已读的最新消息序列号 seqNo */
     private static final String READ_KEY_PREFIX = "chat:read:group:";
 
     private final GroupMemberMapper groupMemberMapper;
@@ -171,9 +173,9 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
 
     /**
      * 标记群聊已读：用 Redis 哈希表维护每个群成员的已读游标。
-     * 键 chat:read:group:{groupId}，字段为用户 id，值为已读的最新消息 id。
-     * 仅当 lastMessageId 大于已存游标时才更新；更新后发送群已读事件到消息队列，
-     * 由消费端推送给群内其他成员，实时刷新最后一条消息的已读人数。
+     * 键 chat:read:group:{groupId}，字段为用户 id，值为已读的最新消息序列号 seqNo（游标统一为序列号口径）。
+     * 前端传入 lastMessageId（消息主键）后先查库换算为 seqNo 再写入，仅当换算后的序列号大于已存游标时才更新；
+     * 更新后发送群已读事件到消息队列，由消费端推送给群内其他成员，实时刷新最后一条消息的已读人数。
      */
     public void markGroupRead(Long groupId, Long lastMessageId) {
         Long userId = BaseContext.getCurrentId();
@@ -181,32 +183,58 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
         if (lastMessageId == null) {
             return;
         }
+        GroupMessage readMessage = getById(lastMessageId);
+        if (readMessage == null || !groupId.equals(readMessage.getGroupId()) || readMessage.getSeqNo() == null) {
+            return;
+        }
+        long lastSeq = readMessage.getSeqNo();
         String key = READ_KEY_PREFIX + groupId;
         String field = String.valueOf(userId);
         String stored = (String) stringRedisTemplate.opsForHash().get(key, field);
         long storedCursor = stored == null || !StringUtils.hasText(stored) ? 0L : Long.parseLong(stored);
-        if (lastMessageId <= storedCursor) {
+        if (lastSeq <= storedCursor) {
             return;
         }
-        stringRedisTemplate.opsForHash().put(key, field, String.valueOf(lastMessageId));
+        stringRedisTemplate.opsForHash().put(key, field, String.valueOf(lastSeq));
         GroupReadEvent readEvent = new GroupReadEvent(groupId, userId, LocalDateTime.now(), lastMessageId);
         rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_GROUP, readEvent);
     }
 
     /**
+     * 批量统计群聊未读数：未读 = 群最大序列号（chat:seq:group:{groupId} 自增键） - 我方已读序列号（chat:read:group:{groupId} 哈希）。
+     * 纯 Redis 计算，无数据库查询，与单机版实现及其已读人数统计共用同一游标口径。
+     */
+    public Map<Long, Long> listUnreadCounts(Long userId, Collection<Long> groupIds) {
+        Map<Long, Long> result = new HashMap<>();
+        for (Long gid : groupIds) {
+            String maxSeqStr = stringRedisTemplate.opsForValue().get(SEQ_KEY_PREFIX + gid);
+            long maxSeq = maxSeqStr == null ? 0L : Long.parseLong(maxSeqStr.trim());
+            String stored = (String) stringRedisTemplate.opsForHash().get(READ_KEY_PREFIX + gid, String.valueOf(userId));
+            long readSeq = stored == null ? 0L : Long.parseLong(stored.trim());
+            result.put(gid, Math.max(maxSeq - readSeq, 0L));
+        }
+        return result;
+    }
+
+    /**
      * 查询群消息已读人数（权威接口）：已读数量根据 Redis 哈希表实时计算——
-     * 统计已读游标不小于 lastMessageId 的群成员数，返回的 messageId 供前端按 id 覆盖对应消息。
+     * 前端传入 lastMessageId（消息主键）先查库换算为 seqNo，统计已读游标不小于该序列号的群成员数，
+     * 与未读统计的游标语义完全一致。返回的 messageId 供前端按 id 覆盖对应消息。
      * 历史消息列表仍直接使用数据库里的 readCount 字段，不做实时计算。
      */
     public GroupReadCountVO countGroupRead(Long groupId, Long lastMessageId) {
         checkMember(groupId, BaseContext.getCurrentId());
         Long readCount = 0L;
         if (lastMessageId != null) {
-            Map<Object, Object> entries = stringRedisTemplate.opsForHash().entries(READ_KEY_PREFIX + groupId);
-            readCount = entries.values().stream()
-                    .map(v -> Long.parseLong(String.valueOf(v)))
-                    .filter(cursor -> cursor >= lastMessageId)
-                    .count();
+            GroupMessage message = getById(lastMessageId);
+            if (message != null && groupId.equals(message.getGroupId()) && message.getSeqNo() != null) {
+                Long lastSeq = message.getSeqNo();
+                Map<Object, Object> entries = stringRedisTemplate.opsForHash().entries(READ_KEY_PREFIX + groupId);
+                readCount = entries.values().stream()
+                        .map(v -> Long.parseLong(String.valueOf(v)))
+                        .filter(cursor -> cursor >= lastSeq)
+                        .count();
+            }
         }
         return GroupReadCountVO.builder()
                 .messageId(lastMessageId)
