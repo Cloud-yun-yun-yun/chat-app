@@ -57,6 +57,12 @@ public class FriendController {
         return Result.success(friendService.handleRequest(dto));
     }
 
+    @PutMapping("/request/read")
+    public Result<String> markRequestsRead() {
+        friendService.markRequestsRead();
+        return Result.success("已标记为已读");
+    }
+
     @DeleteMapping("/{friendId}")
     public Result<String> removeFriend(@PathVariable Long friendId) {
         return Result.success(friendService.removeFriend(friendId));

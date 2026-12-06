@@ -52,6 +52,12 @@ public class FriendController {
         return Result.success(friendService.listFriendRequests());
     }
 
+    @PutMapping("/request/read")
+    public Result<String> markRequestsRead() {
+        friendService.markRequestsRead();
+        return Result.success("已标记为已读");
+    }
+
     @PostMapping("/request/handle")
     public Result<String> handleRequest(@RequestBody HandleFriendRequestDTO dto) {
         return Result.success(friendService.handleRequest(dto));

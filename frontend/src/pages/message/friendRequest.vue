@@ -1,10 +1,16 @@
 <script setup>
 import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
-import { listFriendRequests, handleFriendRequest } from '../../api/bussiness.js'
+import { onLoad, onUnload } from '@dcloudio/uni-app'
+import { listFriendRequests, handleFriendRequest, markFriendRequestsRead } from '../../api/bussiness.js'
+import { useMessageStore } from '../../stores/message.js'
 
+const messageStore = useMessageStore()
 const requests = ref([])
 const loading = ref(false)
+
+// 收到的待处理且未读的申请才显示"新"标记
+const isNew = (item) =>
+  item.direction === 'IN' && item.status === 0 && item.toUserRead === 0
 
 const statusText = (status) => {
   if (status === 0) return '等待验证'
@@ -48,11 +54,23 @@ const loadRequests = async () => {
   }
 }
 
+// 进入申请页视为已查看：把收到的未读申请标记为已读，并同步清零 store 未读与通讯录角标
+const markRead = async () => {
+  try {
+    await markFriendRequestsRead()
+    await messageStore.loadFriendRequestUnread()
+  } catch (e) {
+    // 标记失败不影响列表展示，忽略
+  }
+}
+
 const handle = async (requestId, accept) => {
   try {
     await handleFriendRequest({ requestId, accept })
     uni.showToast({ title: accept ? '已同意，你们现在是好友了' : '已拒绝该申请', icon: 'none' })
-    loadRequests()
+    await loadRequests()
+    // 处理完毕后同步未读状态（已同意的申请不再计入未读）
+    await messageStore.loadFriendRequestUnread()
   } catch (e) {
     // 错误提示已由 request 统一处理
   }
@@ -66,8 +84,20 @@ const goBack = () => {
   uni.navigateBack()
 }
 
+// 收到好友申请实时通知：刷新列表（新申请到达时展示未读标记）
+const onFriendRequestNotice = async (raw) => {
+  if (!raw || raw.chatType !== 'NOTICE' || !raw.data) return
+  await loadRequests()
+  await markRead()
+}
+
 onLoad(() => {
-  loadRequests()
+  loadRequests().then(() => markRead())
+  uni.$on('friendRequestNotice', onFriendRequestNotice)
+})
+
+onUnload(() => {
+  uni.$off('friendRequestNotice', onFriendRequestNotice)
 })
 </script>
 
@@ -107,6 +137,7 @@ onLoad(() => {
               <text class="req-name">{{
                   item.direction === 'OUT' ? item.toName : item.fromName
                 }}</text>
+              <text v-if="isNew(item)" class="new-dot">新</text>
               <text class="direction-tag" :class="item.direction === 'OUT' ? 'tag-out' : 'tag-in'">{{
                   item.direction === 'OUT' ? '我发出的' : '收到的申请'
                 }}</text>
@@ -225,6 +256,15 @@ onLoad(() => {
   font-size: 20rpx;
   padding: 2rpx 12rpx;
   border-radius: 999rpx;
+}
+.new-dot {
+  margin-left: 12rpx;
+  flex-shrink: 0;
+  font-size: 20rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background-color: #ff4d4f;
+  color: #ffffff;
 }
 .tag-in {
   background-color: #ffe8cc;

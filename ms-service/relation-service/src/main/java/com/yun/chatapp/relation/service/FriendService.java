@@ -1,9 +1,12 @@
 package com.yun.chatapp.relation.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.yun.chatapp.common.config.RabbitMQConfig;
 import com.yun.chatapp.common.context.BaseContext;
 import com.yun.chatapp.common.hadndler.BusinessException;
+import com.yun.chatapp.common.model.FriendRequestNotice;
 import com.yun.chatapp.common.model.Result;
 import com.yun.chatapp.relation.dao.FriendMapper;
 import com.yun.chatapp.relation.dao.FriendRequestMapper;
@@ -24,11 +27,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class FriendService extends ServiceImpl<FriendMapper, Friend> {
@@ -37,9 +43,18 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
     private static final int REQUEST_ACCEPTED = 1;
     private static final int REQUEST_REJECTED = 2;
 
+    /** 接收者已读：0=未读 1=已读 */
+    private static final int REQUEST_UNREAD = 0;
+    private static final int REQUEST_READ = 1;
+
+    /** 同意好友申请后自动发送的默认打招呼消息 */
+    private static final String DEFAULT_GREETING = "我们已成功添加为好友，现在可以开始聊天啦~";
+
     private final UserServiceClient userServiceClient;
     private final FriendRequestMapper friendRequestMapper;
     private final PrivateMessageMapper privateMessageMapper;
+    private final PrivateMessageService privateMessageService;
+    private final RabbitTemplate rabbitTemplate;
 
     public List<FriendVO> listFriends() {
         Long userId = BaseContext.getCurrentId();
@@ -71,8 +86,10 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
         return friendIds.stream()
                 .map(friendId -> {
                     PrivateMessage latest = findLatest(userId, friendId);
-                    PrivateMessage lastMine = findLastMine(userId, friendId);
                     UserBriefVO brief = briefMap.get(friendId);
+                    // 只有当"会话最后一条消息"是我发出的时，才返回发送状态用于"已读/未读"标记；
+                    // 最后一条是对方发出的则返回 null，避免把"我发出的最后一条"状态错误展示在对方消息上
+                    boolean lastIsMine = latest != null && latest.getFromUserId().equals(userId);
                     return FriendVO.builder()
                             .friendId(friendId)
                             .nickname(brief == null ? "好友" : brief.nickname())
@@ -80,8 +97,7 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
                             .lastMessage(latest == null ? null : latest.getContent())
                             .lastMessageTime(latest == null ? null : latest.getCreateTime())
                             .lastMessageId(latest == null ? null : latest.getSeqNo())
-                            // 会话列表"已读"标记基于我发出的最后一条消息的状态
-                            .lastMessageStatus(lastMine == null ? null : lastMine.getStatus())
+                            .lastMessageStatus(lastIsMine ? latest.getStatus() : null)
                             .unreadCount(unreadMap.getOrDefault(friendId, 0L))
                             .build();
                 })
@@ -141,14 +157,22 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
         }
 
         UserBriefVO me = loadBriefs(List.of(userId)).get(userId);
-        friendRequestMapper.insert(FriendRequest.builder()
+        FriendRequest request = FriendRequest.builder()
                 .fromUserId(userId)
                 .fromName(me == null ? null : me.nickname())
                 .toUserId(target.id())
                 .message(StringUtils.hasText(dto.message()) ? dto.message() : "")
                 .status(REQUEST_PENDING)
+                .toUserRead(REQUEST_UNREAD)
                 .createTime(LocalDateTime.now())
-                .build());
+                .build();
+        friendRequestMapper.insert(request);
+
+        // 申请落库后发布到 notice 队列，由消费端推送实时通知给接收方
+        rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_NOTICE,
+                new FriendRequestNotice(request.getId(), request.getFromUserId(), request.getFromName(),
+                        request.getToUserId(), request.getMessage(), request.getStatus(), request.getCreateTime()));
+        log.info("好友申请已发布到通知队列：from={}, to={}", userId, target.id());
         return "好友申请已发送";
     }
 
@@ -189,10 +213,25 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
                             .toAvatar(toBrief == null ? null : toBrief.avatar())
                             .message(r.getMessage())
                             .status(r.getStatus())
+                            .toUserRead(r.getToUserRead())
                             .createTime(r.getCreateTime())
                             .build();
                 })
                 .toList();
+    }
+
+    /**
+     * 接收方标记收到的申请为已读：仅针对我收到的且尚未读取的处理中申请
+     */
+    public int markRequestsRead() {
+        Long userId = BaseContext.getCurrentId();
+        return friendRequestMapper.update(
+                null,
+                new LambdaUpdateWrapper<FriendRequest>()
+                        .eq(FriendRequest::getToUserId, userId)
+                        .eq(FriendRequest::getStatus, REQUEST_PENDING)
+                        .eq(FriendRequest::getToUserRead, REQUEST_UNREAD)
+                        .set(FriendRequest::getToUserRead, REQUEST_READ));
     }
 
     /**
@@ -223,6 +262,13 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
                 save(Friend.builder().userId(request.getFromUserId()).friendId(userId).createTime(now).build());
             }
             friendRequestMapper.updateById(request);
+            // 同意后，接收方作为发送方，走私聊队列发送默认打招呼消息给申请方
+            try {
+                privateMessageService.sendPrivateMessage(
+                        userId, request.getFromUserId(), PrivateMessage.MSG_TYPE_TEXT, DEFAULT_GREETING, null, null);
+            } catch (Exception e) {
+                log.error("同意好友申请后发送打招呼消息失败：from={}, to={}", userId, request.getFromUserId(), e);
+            }
             return "已同意，你们现在可以聊天了";
         }
 
@@ -289,17 +335,6 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
     private PrivateMessage findLatest(Long userId, Long friendId) {
         return privateMessageMapper.selectOne(new LambdaQueryWrapper<PrivateMessage>()
                 .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
-                .orderByDesc(PrivateMessage::getSeqNo)
-                .orderByDesc(PrivateMessage::getId)
-                .last("LIMIT 1"));
-    }
-
-    // 我发给某好友的最后一条消息：会话列表"已读"标记以此为准
-    private PrivateMessage findLastMine(Long userId, Long friendId) {
-        return privateMessageMapper.selectOne(new LambdaQueryWrapper<PrivateMessage>()
-                .eq(PrivateMessage::getRelationKey, PrivateMessage.relationKey(userId, friendId))
-                .eq(PrivateMessage::getFromUserId, userId)
-                .eq(PrivateMessage::getToUserId, friendId)
                 .orderByDesc(PrivateMessage::getSeqNo)
                 .orderByDesc(PrivateMessage::getId)
                 .last("LIMIT 1"));

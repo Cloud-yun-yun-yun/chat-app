@@ -1,25 +1,23 @@
 <script setup>
 import { ref } from 'vue'
+import { storeToRefs } from 'pinia'
 import { onShow } from '@dcloudio/uni-app'
 import {
   createGroup,
   joinGroup,
-  getMyGroups,
-  listFriends,
   searchFriend,
   sendFriendRequest,
   removeFriend,
-  getCurrentUser,
 } from '../../api/bussiness.js'
-import { onMessage, connect } from '../../utils/ws.js'
+import { connect } from '../../utils/ws.js'
+import { useMessageStore } from '../../stores/message.js'
+
+const messageStore = useMessageStore()
+// 会话列表与好友列表由全局 store 统一维护，页面只读消费
+const { conversations: messageList, friends: friendList } = storeToRefs(messageStore)
 
 const showMenu = ref(false)
 const activeTab = ref('chat') // chat=会话列表 / friends=好友列表
-const messageList = ref([]) // 会话列表 [ { id, type: 'GROUP'|'USER', nickname, avatar, lastMessage, time } ]
-const friendList = ref([]) // 好友列表 [ { friendId, nickname, avatar } ]
-let unsubscribe = null
-let wsSubscribed = false
-let currentUserId = null
 
 // ----- 添加好友弹层 -----
 const addFriendVisible = ref(false)
@@ -28,191 +26,10 @@ const searching = ref(false)
 const searchResult = ref(null) // FriendSearchVO
 const applyMessage = ref('')
 
-const pad = (n) => (n < 10 ? '0' + n : '' + n)
-
-// 时间格式化：今天显示 时:分，昨天显示"昨天"，今年显示 M月D日，更早显示 年/月/日
-const formatTime = (timeStr) => {
-  if (!timeStr) return ''
-  const date = new Date(timeStr)
-  if (isNaN(date.getTime())) return ''
-  const now = new Date()
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate())
-  const diffDays = Math.round((startOfToday - startOfDate) / 86400000)
-  if (diffDays <= 0) {
-    return `${pad(date.getHours())}:${pad(date.getMinutes())}`
-  }
-  if (diffDays === 1) {
-    return '昨天'
-  }
-  if (date.getFullYear() === now.getFullYear()) {
-    return `${date.getMonth() + 1}月${date.getDate()}日`
-  }
-  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
-}
-
-const sortTime = (timeStr) => {
-  const t = new Date(timeStr).getTime()
-  return isNaN(t) ? 0 : t
-}
-
-// 收到实时群聊消息：按 groupId 删除旧会话，用最新消息构造新项插入首位（置顶）
-const applyRealtimeGroup = async (groupId, data) => {
-  const index = messageList.value.findIndex(
-      (item) => item.type === 'GROUP' && item.id === groupId
-  )
-  if (index === -1) {
-    // 列表里还没有这个会话（比如刚加入的新群），直接重新拉取一次
-    await loadAll()
-    return
-  }
-  const old = messageList.value[index]
-  messageList.value.splice(index, 1)
-  messageList.value.unshift({
-    type: 'GROUP',
-    id: groupId,
-    nickname: old.nickname,
-    avatar: old.avatar || '',
-    lastMessage: data.content,
-    time: formatTime(data.createTime),
-    unread: (old.unread || 0) + 1,
-  })
-  syncTabBadge()
-}
-
-// 收到实时私聊消息：找到/创建与好友的会话，用最新消息置顶
-// 消息只推送给接收方，因此收到的必定是好友发来的消息，未读数累计 +1
-const applyRealtimeUser = async (data) => {
-  if (currentUserId == null) return
-  const fromId = Number(data.fromUserId)
-  const toId = Number(data.toUserId)
-  const friendId = fromId === currentUserId ? toId : fromId
-  const index = messageList.value.findIndex(
-      (item) => item.type === 'USER' && Number(item.id) === Number(friendId)
-  )
-  if (index === -1) {
-    await loadAll()
-    return
-  }
-  const old = messageList.value[index]
-  // 消息来自好友时，"我发出的最后一条消息"状态不受影响，原样保留
-  const lastMsgStatus = fromId === currentUserId ? data.status : old.lastMsgStatus
-  // 只有好友发来的消息才累计未读（自己发出的消息不会被推送回自己）
-  const unread = fromId === currentUserId ? old.unread || 0 : (old.unread || 0) + 1
-  messageList.value.splice(index, 1)
-  messageList.value.unshift({
-    type: 'USER',
-    id: old.id,
-    nickname: old.nickname,
-    avatar: old.avatar || '',
-    lastMessage: data.content,
-    time: formatTime(data.createTime),
-    lastMsgStatus,
-    unread,
-  })
-  syncTabBadge()
-}
-
-// envelope: { type: 'CHAT', chatType: 'GROUP'|'USER', groupId | toUserId, data }
-const applyNewMessage = async (raw) => {
-  if (!raw) return
-  if (raw.type === 'READ') {
-    applyReadReceipt(raw)
-    return
-  }
-  if (raw.type !== 'CHAT') return
-  if (raw.chatType === 'GROUP') {
-    if (raw.groupId == null || !raw.data || raw.data.content == null) return
-    await applyRealtimeGroup(Number(raw.groupId), raw.data)
-  } else if (raw.chatType === 'USER') {
-    if (!raw.data || raw.data.content == null) return
-    await applyRealtimeUser(raw.data)
-  }
-}
-
-// 收到对方已读回执：更新对应会话"最后一条我的消息"为已读
-const applyReadReceipt = (raw) => {
-  if (currentUserId == null || raw.chatType !== 'USER' || !raw.data) return
-  const fromId = Number(raw.data.fromUserId)
-  const toId = Number(raw.data.toUserId)
-  if (Number(raw.data.toUserId) !== currentUserId) return
-  const friendId = fromId === currentUserId ? toId : fromId
-  const item = messageList.value.find(
-      (it) => it.type === 'USER' && Number(it.id) === Number(friendId)
-  )
-  if (item) item.lastMsgStatus = 'READED'
-}
-
-const bindRealtime = () => {
-  if (wsSubscribed) return
-  wsSubscribed = true
-  unsubscribe = onMessage(applyNewMessage)
-}
-
-// 拉取会话列表：群聊会话 + 好友私聊会话混合，按最后消息时间倒序
-const loadAll = async () => {
-  const token = uni.getStorageSync('token')
-  if (!token) {
-    messageList.value = []
-    friendList.value = []
-    return
-  }
-  try {
-    const user = await getCurrentUser()
-    currentUserId = user ? user.id : null
-  } catch (e) {
-    currentUserId = null
-  }
-  const groups = await getMyGroups().catch(() => [])
-  const friends = await listFriends().catch(() => [])
-
-  const chatList = (groups || []).map((g) => ({
-    type: 'GROUP',
-    id: g.id,
-    nickname: g.groupName,
-    avatar: g.avatar || '',
-    lastMessage: g.lastMessage || '',
-    time: formatTime(g.lastMessageTime),
-    sort: sortTime(g.lastMessageTime),
-    unread: g.unreadCount || 0,
-  }))
-  chatList.push(...(friends || []).map((f) => ({
-    type: 'USER',
-    id: f.friendId,
-    nickname: f.nickname,
-    avatar: f.avatar || '',
-    lastMessage: f.lastMessage || '',
-    time: formatTime(f.lastMessageTime),
-    sort: sortTime(f.lastMessageTime),
-    lastMsgStatus: f.lastMessageStatus,
-    unread: f.unreadCount || 0,
-  })))
-  chatList.sort((a, b) => b.sort - a.sort)
-  messageList.value = chatList
-  console.log(messageList.value)
-  friendList.value = (friends || []).map((f) => ({
-    friendId: f.friendId,
-    nickname: f.nickname,
-    avatar: f.avatar || '',
-  }))
-  syncTabBadge()
-}
-
-// 汇总当前会话列表所有未读数，同步到底部 tabBar「消息」角标
-const syncTabBadge = () => {
-  const total = messageList.value.reduce((sum, item) => sum + (item.unread || 0), 0)
-  if (total > 0) {
-    uni.setTabBarBadge({ index: 0, text: total > 99 ? '99+' : String(total) })
-  } else {
-    try { uni.removeTabBarBadge({ index: 0 }) } catch (e) { /* 无角标时忽略 */ }
-  }
-}
-
 // 点击会话：私聊去 friendChat，群聊去 groupChat
 const openChat = (item) => {
-  // 进入会话即视为已读：本地清零，返回本页时由服务端已读接口保证持久一致
-  item.unread = 0
-  syncTabBadge()
+  // 进入会话即视为已读：store 内本地清零未读并同步角标，持久化由各聊天页的服务端已读接口保证
+  messageStore.markConversationRead(item.type, item.id)
   if (item.type === 'GROUP') {
     uni.navigateTo({
       url: `/pages/message/groupChat?groupId=${item.id}&groupName=${encodeURIComponent(item.nickname)}`,
@@ -299,7 +116,7 @@ const deleteFriend = (friend) => {
       try {
         await removeFriend(friend.friendId)
         uni.showToast({ title: '已删除', icon: 'none' })
-        loadAll()
+        messageStore.loadAll()
       } catch (e) {
         // 错误提示已由 request 统一处理
       }
@@ -332,7 +149,7 @@ const handleJoinGroup = () => {
       try {
         await joinGroup(inviteCode)
         uni.showToast({ title: '加入成功', icon: 'success' })
-        loadAll()
+        messageStore.loadAll()
       } catch (e) {
         // 错误提示已由 request 统一处理
       }
@@ -357,7 +174,7 @@ const handleCreateGroup = () => {
       try {
         await createGroup(groupName)
         uni.showToast({ title: '创建成功', icon: 'success' })
-        loadAll()
+        messageStore.loadAll()
       } catch (e) {
         // 错误提示已由 request 统一处理
       }
@@ -367,8 +184,10 @@ const handleCreateGroup = () => {
 
 onShow(() => {
   connect()
-  bindRealtime()
-  loadAll()
+  // 全局推送已由 store 在实例化时注册，onShow 只负责拉取会话列表刷新
+  messageStore.loadAll()
+  // 同步好友申请未读数（保证首次进入应用时通讯录 tab 角标正确）
+  messageStore.loadFriendRequestUnread()
 })
 </script>
 <template>

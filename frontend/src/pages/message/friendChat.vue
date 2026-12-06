@@ -9,7 +9,9 @@ import {
   markPrivateMessagesRead,
 } from '../../api/bussiness.js'
 import { onMessage } from '../../utils/ws.js'
+import { useMessageStore } from '../../stores/message.js'
 
+const messageStore = useMessageStore()
 const chatRef = ref(null)
 
 const friendId = ref('')
@@ -200,6 +202,8 @@ onLoad(async (query) => {
   await loadCurrentUser()
   await loadHistory()
   bindRealtime()
+  // 通知全局 store：当前打开的会话，命中此会话的实时消息不累加未读
+  messageStore.enterConversation('USER', friendId.value)
 })
 
 onUnload(() => {
@@ -207,6 +211,7 @@ onUnload(() => {
     unsubscribe()
     unsubscribe = null
   }
+  messageStore.leaveConversation()
 })
 </script>
 

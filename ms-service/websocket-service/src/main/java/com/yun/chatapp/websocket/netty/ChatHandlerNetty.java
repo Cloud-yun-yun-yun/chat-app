@@ -25,6 +25,7 @@ public class ChatHandlerNetty extends SimpleChannelInboundHandler<Message> {
 
     public static final String MSG_TYPE_CHAT = "CHAT";
     public static final String MSG_TYPE_READ = "READ";
+    public static final String MSG_TYPE_NOTICE = "NOTICE";
     public static final String MSG_TYPE_PING = "PING";
     public static final String MSG_TYPE_PONG = "PONG";
 

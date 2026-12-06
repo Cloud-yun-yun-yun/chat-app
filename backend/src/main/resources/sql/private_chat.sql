@@ -28,6 +28,7 @@ CREATE TABLE friend (
 CREATE INDEX idx_friend_user ON friend (user_id);
 
 -- 好友申请表：status 0=待处理 1=已同意 2=已拒绝
+-- to_user_read 接收者是否已读（0=未读 1=已读），供接收者申请列表展示未读标记
 CREATE TABLE friend_request (
     id BIGSERIAL PRIMARY KEY,
     from_user_id BIGINT NOT NULL,
@@ -35,6 +36,7 @@ CREATE TABLE friend_request (
     to_user_id BIGINT NOT NULL,
     message VARCHAR(200),
     status SMALLINT NOT NULL DEFAULT 0,
+    to_user_read SMALLINT NOT NULL DEFAULT 0,
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     handle_time TIMESTAMP
 );
@@ -47,3 +49,6 @@ ALTER TABLE private_message ADD COLUMN IF NOT EXISTS seq_no BIGINT NOT NULL DEFA
 ALTER TABLE private_message ADD COLUMN IF NOT EXISTS msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT';
 ALTER TABLE private_message ADD COLUMN IF NOT EXISTS audio VARCHAR(255);
 ALTER TABLE private_message ADD COLUMN IF NOT EXISTS audio_duration INT;
+
+-- 存量库升级：好友申请表增加接收者已读字段（0=未读 1=已读，新库建表已包含）
+ALTER TABLE friend_request ADD COLUMN IF NOT EXISTS to_user_read SMALLINT NOT NULL DEFAULT 0;

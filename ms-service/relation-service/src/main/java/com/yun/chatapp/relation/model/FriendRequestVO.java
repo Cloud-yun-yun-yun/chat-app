@@ -17,5 +17,7 @@ public record FriendRequestVO(
         String message,
         /** 0=待处理 1=已同意 2=已拒绝 */
         Integer status,
+        /** 接收者是否已读：0=未读 1=已读 */
+        Integer toUserRead,
         LocalDateTime createTime) {
 }

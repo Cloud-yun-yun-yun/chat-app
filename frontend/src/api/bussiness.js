@@ -123,6 +123,10 @@ export const sendFriendRequest = (data) =>
 export const listFriendRequests = () =>
   request({ url: '/api/friend/request/list' })
 
+// 接收方标记收到的申请为已读：进入申请列表页时调用
+export const markFriendRequestsRead = () =>
+  request({ url: '/api/friend/request/read', method: 'PUT' })
+
 // 处理好友申请：{ requestId, accept }
 export const handleFriendRequest = (data) =>
   request({ url: '/api/friend/request/handle', method: 'POST', data })
