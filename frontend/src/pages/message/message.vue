@@ -77,6 +77,7 @@ const applyRealtimeGroup = async (groupId, data) => {
     time: formatTime(data.createTime),
     unread: (old.unread || 0) + 1,
   })
+  syncTabBadge()
 }
 
 // 收到实时私聊消息：找到/创建与好友的会话，用最新消息置顶
@@ -109,6 +110,7 @@ const applyRealtimeUser = async (data) => {
     lastMsgStatus,
     unread,
   })
+  syncTabBadge()
 }
 
 // envelope: { type: 'CHAT', chatType: 'GROUP'|'USER', groupId | toUserId, data }
@@ -192,12 +194,24 @@ const loadAll = async () => {
     nickname: f.nickname,
     avatar: f.avatar || '',
   }))
+  syncTabBadge()
+}
+
+// 汇总当前会话列表所有未读数，同步到底部 tabBar「消息」角标
+const syncTabBadge = () => {
+  const total = messageList.value.reduce((sum, item) => sum + (item.unread || 0), 0)
+  if (total > 0) {
+    uni.setTabBarBadge({ index: 0, text: total > 99 ? '99+' : String(total) })
+  } else {
+    try { uni.removeTabBarBadge({ index: 0 }) } catch (e) { /* 无角标时忽略 */ }
+  }
 }
 
 // 点击会话：私聊去 friendChat，群聊去 groupChat
 const openChat = (item) => {
   // 进入会话即视为已读：本地清零，返回本页时由服务端已读接口保证持久一致
   item.unread = 0
+  syncTabBadge()
   if (item.type === 'GROUP') {
     uni.navigateTo({
       url: `/pages/message/groupChat?groupId=${item.id}&groupName=${encodeURIComponent(item.nickname)}`,
@@ -399,8 +413,14 @@ onShow(() => {
               <text>{{ item.type === 'GROUP' ? '群聊' : '私聊' }}</text>
             </view>
           </view>
-          <text class="message-last-message" v-if="item.lastMessage">{{ item.lastMessage }}</text>
-          <text class="message-status" v-if="item.type === 'USER' && item.lastMsgStatus === 'READED'">已读</text>
+          <view class="message-preview-row" v-if="item.lastMessage">
+            <text class="message-last-message">{{ item.lastMessage }}</text>
+            <text
+                v-if="item.type === 'USER' && item.lastMsgStatus != null"
+                class="message-status"
+                :class="item.lastMsgStatus === 'READED' ? 'status-read' : 'status-unread'"
+            >{{ item.lastMsgStatus === 'READED' ? '已读' : '未读' }}</text>
+          </view>
         </view>
 
         <view class="message-side">
@@ -684,8 +704,16 @@ onShow(() => {
   color: #007aff;
 }
 
-.message-last-message {
+/* 预览行：左侧最新消息，右侧已读/未读标识 */
+.message-preview-row {
+  display: flex;
+  align-items: center;
   margin-top: 8rpx;
+  min-width: 0;
+}
+.message-last-message {
+  flex-shrink: 1;
+  min-width: 0;
   font-size: 26rpx;
   color: #999999;
   white-space: nowrap;
@@ -694,10 +722,15 @@ onShow(() => {
 }
 
 .message-status {
-  align-self: flex-start;
-  margin-top: 6rpx;
+  margin-left: 8rpx;
+  flex-shrink: 0;
   font-size: 22rpx;
+}
+.message-status.status-read {
   color: #52c41a;
+}
+.message-status.status-unread {
+  color: #999999;
 }
 
 /* 最右侧：时间 + 未读红点 */
