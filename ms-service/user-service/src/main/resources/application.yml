@@ -1,0 +1,26 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: user-service
+  profiles:
+    active: dev
+  datasource:
+    driver-class-name: org.postgresql.Driver
+  cloud:
+    nacos:
+      discovery:
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+logging:
+  level:
+    root: info
+    org.mybatis: warn
+    org.mybatis.spring: warn

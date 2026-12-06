@@ -1,0 +1,21 @@
+server:
+  port: 8093
+
+spring:
+  application:
+    name: file-service
+  profiles:
+    active: dev
+  cloud:
+    nacos:
+      discovery:
+
+minio:
+  storage:
+    bucket: chat-app
+    region: us-east-1
+    auto-create-bucket: true
+
+logging:
+  level:
+    root: info

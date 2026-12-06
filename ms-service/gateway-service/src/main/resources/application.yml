@@ -1,0 +1,43 @@
+server:
+  port: 8090
+
+spring:
+  application:
+    name: gateway-service
+  profiles:
+    active: dev
+  cloud:
+    gateway:
+      # 跨域：前端与网关不同源时放行。token 基于 Authorization 头，不依赖 cookie 凭证
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+      routes:
+        # user-service：登录/用户资料/头像等
+        - id: user-service
+          uri: lb://user-service
+          predicates:
+            - Path=/api/user/**,/api/msg/**
+        # file-service：对外上传 / 回显。注意 /api/upload/internal 是内部接口，不在这里路由
+        - id: file-service
+          uri: lb://file-service
+          predicates:
+            - Path=/api/upload,/files/**
+        # relation-service：好友关系、私聊消息读写下沉独立服务
+        - id: relation-service
+          uri: lb://relation-service
+          predicates:
+            - Path=/api/friend/**
+        # group-service：群聊创建/加入/退出/消息与已读下沉独立服务。内部接口 /api/group/internal/** 仅服务间调用，不在此路由
+        - id: group-service
+          uri: lb://group-service
+          predicates:
+            - Path=/api/group/**
+
+logging:
+  level:
+    root: info

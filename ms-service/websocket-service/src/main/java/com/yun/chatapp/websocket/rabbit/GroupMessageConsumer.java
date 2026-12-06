@@ -1,0 +1,71 @@
+package com.yun.chatapp.websocket.rabbit;
+
+import com.yun.chatapp.common.config.RabbitMQConfig;
+import com.yun.chatapp.common.model.ChatType;
+import com.yun.chatapp.common.model.GroupMessage;
+import com.yun.chatapp.common.model.GroupReadEvent;
+import com.yun.chatapp.common.model.Message;
+import com.yun.chatapp.websocket.feign.GroupServiceClient;
+import com.yun.chatapp.websocket.netty.ChatHandlerNetty;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.annotation.RabbitHandler;
+import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.stereotype.Component;
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+/** chat.group.q 同时承载 GroupMessage 与 GroupReadEvent，按载荷类型分发到不同 @RabbitHandler。 */
+@RabbitListener(queues = RabbitMQConfig.QUEUE_GROUP, containerFactory = "rabbitListenerContainerFactory")
+public class GroupMessageConsumer {
+
+    private final GroupServiceClient groupServiceClient;
+
+    @RabbitHandler
+    public void onGroupMessage(GroupMessage saved) {
+        Message push = Message.builder()
+                .type(ChatHandlerNetty.MSG_TYPE_CHAT)
+                .chatType(ChatType.GROUP.code())
+                .groupId(saved.getGroupId())
+                .senderId(saved.getSenderId())
+                .content(saved.getContent())
+                .data(saved)
+                .build();
+        // 推送给除发送者外的群成员；发送方本地上行已乐观插入
+        Long senderId = saved.getSenderId();
+        List<Long> memberIds = listMemberIds(saved.getGroupId()).stream()
+                .filter(id -> !id.equals(senderId))
+                .toList();
+        if (!memberIds.isEmpty()) {
+            ChatHandlerNetty.pushToUsers(memberIds, push);
+        }
+    }
+
+    @RabbitHandler
+    public void onGroupReadEvent(GroupReadEvent readEvent) {
+        Message push = Message.builder()
+                .type(ChatHandlerNetty.MSG_TYPE_READ)
+                .chatType(ChatType.GROUP.code())
+                .groupId(readEvent.groupId())
+                .senderId(readEvent.fromUserId())
+                .data(readEvent)
+                .build();
+        // 已读事件推送给群内其他成员：对方在群聊页时，据此实时更新最后一条消息的已读人数
+        Long fromUserId = readEvent.fromUserId();
+        List<Long> memberIds = listMemberIds(readEvent.groupId()).stream()
+                .filter(id -> !id.equals(fromUserId))
+                .toList();
+        if (!memberIds.isEmpty()) {
+            ChatHandlerNetty.pushToUsers(memberIds, push);
+        }
+        log.info("收到群已读事件: groupId={}, fromUserId={}, lastMsgId={}",
+                readEvent.groupId(), readEvent.fromUserId(), readEvent.lastMsgId());
+    }
+
+    private List<Long> listMemberIds(Long groupId) {
+        var result = groupServiceClient.listMemberIds(groupId);
+        return result == null || result.getData() == null ? List.of() : result.getData();
+    }
+}

@@ -1,0 +1,18 @@
+server:
+  port: 8092
+
+websocket:
+  enable: true
+  port: 8878
+
+spring:
+  application:
+    name: websocket-service
+  main:
+    web-application-type: none # 纯 Netty 服务，不启动内嵌 Servlet 容器
+  profiles:
+    active: dev
+
+logging:
+  level:
+    root: info
