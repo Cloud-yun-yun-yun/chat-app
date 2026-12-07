@@ -1,16 +1,23 @@
 import { uploadAudio } from '../api/bussiness.js'
 import { resolveFileUrl } from './file.js'
 
-// 录音 util（Web/H5）：基于浏览器原生 getUserMedia + MediaRecorder 录制并自动上传。
+// 录音 util：H5 用浏览器原生 getUserMedia + MediaRecorder；App 用 uni.getRecorderManager()。
 // 视图层只调用 startRecording / stopRecording / playAudio / stopPlayback，
-// 不做录音、上传、播放等内部操作。
+// 不做录音、上传、播放等内部操作。播放部分两端通用。
 
-// 录音状态
+// 录音状态（H5 专属）
+// #ifndef APP-PLUS
 let mediaRecorder = null
 let mediaStream = null
 let chunks = []
-let startTime = 0
-let activeStop = null // 当前一次 stopRecording 的兑现器
+// #endif
+
+let startTime = 0 // 录音开始时间，两端共用
+let activeStop = null // 当前一次 stopRecording 的兑现器（两端共用）
+// #ifdef APP-PLUS
+let recorderManager = null // App 端录音管理器（全局唯一）
+let pendingDuration = 0 // App 端最近一次录音时长（秒），onStop 回调用
+// #endif
 
 // 播放状态
 let innerAudio = null // 全局唯一播放器，避免多条语音同时出声
@@ -30,6 +37,7 @@ function notifyPlayState() {
   })
 }
 
+// #ifndef APP-PLUS
 // 挑选浏览器支持的音频 MIME：优先 opus/webm，兼顾 ogg/mp4
 function pickAudioMime() {
   const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
@@ -77,6 +85,7 @@ function cleanup() {
   chunks = []
   startTime = 0
 }
+// #endif
 
 // 结束一次录音上传流程，只兑现一次
 function finishStop(result) {
@@ -87,6 +96,7 @@ function finishStop(result) {
   }
 }
 
+// #ifndef APP-PLUS
 // 开始录音：返回 true=已开始；false=麦克风被拒绝（不进入录音态）
 export async function startRecording() {
   try {
@@ -153,6 +163,113 @@ export function stopAllRecording() {
     cleanup()
   }
 }
+// #endif
+
+// #ifdef APP-PLUS
+// ===== App 端：uni.getRecorderManager() =====
+
+// 初始化 App 录音管理器（全局唯一，注册一次回调）
+function ensureRecorder() {
+  if (recorderManager) return recorderManager
+  recorderManager = uni.getRecorderManager()
+  recorderManager.onStop((res) => {
+    const filePath = res && res.tempFilePath
+    const duration = pendingDuration || Math.max(1, Math.round((res && res.duration ? res.duration : 0) / 1000))
+    pendingDuration = 0
+    if (!filePath) {
+      uni.showToast({ title: '录音失败，请稍后重试', icon: 'none' })
+      finishStop(null)
+      return
+    }
+    uploadAudio(filePath)
+      .then((data) => finishStop(data && data.key ? { key: data.key, url: data.url, duration } : null))
+      .catch(() => {
+        uni.showToast({ title: '上传失败，请稍后重试', icon: 'none' })
+        finishStop(null)
+      })
+  })
+  recorderManager.onError(() => {
+    pendingDuration = 0
+    uni.showToast({ title: '录音失败，请稍后重试', icon: 'none' })
+    finishStop(null)
+  })
+  return recorderManager
+}
+
+// 申请麦克风权限：已授权直接返回 true；拒绝返回 false
+function requestRecordPermission() {
+  return new Promise((resolve) => {
+    plus.android.requestPermissions(
+      ['android.permission.RECORD_AUDIO'],
+      (result) => {
+        const granted = result && result.granted && result.granted.indexOf('android.permission.RECORD_AUDIO') !== -1
+        resolve(!!granted)
+      },
+      () => resolve(false)
+    )
+  })
+}
+
+// 开始录音：返回 true=已开始；false=权限被拒/启动失败
+export async function startRecording() {
+  const ok = await requestRecordPermission()
+  if (!ok) {
+    uni.showToast({ title: '需要麦克风权限才能录音', icon: 'none' })
+    return false
+  }
+  try {
+    const recorder = ensureRecorder()
+    pendingDuration = 0
+    startTime = Date.now()
+    recorder.start({
+      format: 'mp3', // Android/iOS 通用，服务端按魔数识别
+      duration: 60000, // 最长 60 秒，到时自动停止并触发 onStop
+      sampleRate: 44100,
+      numberOfChannels: 1,
+      encodeBitRate: 96000,
+    })
+    return true
+  } catch (e) {
+    uni.showToast({ title: '无法启动录音，请稍后重试', icon: 'none' })
+    return false
+  }
+}
+
+// 停止录音并自动上传，返回 Promise<{ key, url, duration }|null>
+export function stopRecording() {
+  return new Promise((resolve) => {
+    activeStop = { resolve }
+    pendingDuration = Math.max(1, Math.round((Date.now() - startTime) / 1000))
+    startTime = 0
+    if (recorderManager) {
+      recorderManager.stop() // 触发 onStop -> uploadAudio
+    } else {
+      finishStop(null)
+    }
+    // 兜底：录制/上传卡死时也放行，避免视图层永久等待
+    setTimeout(() => {
+      if (activeStop) {
+        const resolveFn = activeStop.resolve
+        activeStop = null
+        resolveFn(null)
+      }
+    }, 10000)
+  })
+}
+
+// 停止所有录音（组件卸载时兜底）
+export function stopAllRecording() {
+  if (recorderManager) {
+    try {
+      recorderManager.stop()
+    } catch (e) {
+      // 忽略
+    }
+  }
+  startTime = 0
+  pendingDuration = 0
+}
+// #endif
 
 // 播放音频：url 可为对象存储 key 或绝对地址，统一走 /files 同源回显代理
 // key 为消息的唯一标识（audio key），用于气泡互斥高亮；onEnded 为播放结束/出错回调

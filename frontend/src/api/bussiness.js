@@ -1,4 +1,5 @@
 import { request } from '../utils/request.js'
+import { apiUrl } from '../utils/env.js'
 
 // ========== 用户模块 ==========
 
@@ -30,7 +31,7 @@ export const updateCurrentUser = (data) =>
 export const uploadAvatar = (filePath) =>
   new Promise((resolve, reject) => {
     uni.uploadFile({
-      url: '/api/msg/avatar',
+      url: apiUrl('/api/msg/avatar'),
       filePath,
       name: 'file',
       header: {
@@ -166,7 +167,7 @@ export const uploadToObjectStorage = (filePath, dir) => {
 function uploadBlob(file, dir) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', '/api/upload')
+    xhr.open('POST', apiUrl('/api/upload'))
     const token = uni.getStorageSync('token')
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token)
     xhr.onreadystatechange = () => {
@@ -200,7 +201,7 @@ function uploadBlob(file, dir) {
 function uploadByUni(filePath, dir) {
   return new Promise((resolve, reject) => {
     uni.uploadFile({
-      url: '/api/upload',
+      url: apiUrl('/api/upload'),
       filePath,
       name: 'file',
       formData: { dir },

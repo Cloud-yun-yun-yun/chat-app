@@ -1,8 +1,10 @@
 // 统一请求封装：携带 token、统一错误提示、自动处理登录过期
+import { apiUrl } from './env.js'
+
 export function request(options) {
   return new Promise((resolve, reject) => {
     uni.request({
-      url: options.url,
+      url: apiUrl(options.url),
       method: options.method || 'GET',
       data: options.data || {},
       header: {

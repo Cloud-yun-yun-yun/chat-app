@@ -4,6 +4,7 @@ import { onLoad, onUnload } from '@dcloudio/uni-app'
 import {
   getPrivateMessages,
   getCurrentUser,
+  getUserBriefs,
   removeFriend,
   sendPrivateMessage,
   markPrivateMessagesRead,
@@ -89,6 +90,20 @@ const loadCurrentUser = async () => {
   }
 }
 
+// 服务端按 id 补全好友资料（权威数据源）。
+// 原实现头像依赖 URL 的 avatar 参数，但各跳转入口都没传，导致对方头像恒为空、只显示首字母。
+const loadFriendBrief = async () => {
+  if (!friendId.value) return
+  try {
+    const briefMap = await getUserBriefs([friendId.value])
+    const brief = briefMap?.[friendId.value] || briefMap?.[Number(friendId.value)] || {}
+    if (brief.avatar) friendAvatar.value = brief.avatar
+    if (brief.nickname) friendName.value = brief.nickname
+  } catch (e) {
+    // 补全失败时保留 URL 参数里的昵称/头像兜底
+  }
+}
+
 // 订阅当前私聊的实时消息：新消息 + 对方已读回执
 const bindRealtime = () => {
   unsubscribe = onMessage(async (raw) => {
@@ -128,6 +143,8 @@ const handleSend = async (content) => {
   chatRef.value?.pushMessage({
     id: tempId,
     mine: true,
+    avatar: myAvatar.value,
+    nickname: myNickname.value,
     content,
     time: formatTime(new Date().toISOString()),
     status: 'DELIVERED',
@@ -147,6 +164,8 @@ const handleSendAudio = async ({ key, duration }) => {
   chatRef.value?.pushMessage({
     id: tempId,
     mine: true,
+    avatar: myAvatar.value,
+    nickname: myNickname.value,
     msgType: 'AUDIO',
     audio: key,
     audioDuration: duration,
@@ -200,6 +219,7 @@ onLoad(async (query) => {
   friendName.value = decodeURIComponent(query.friendName || '好友')
   friendAvatar.value = query.avatar ? decodeURIComponent(query.avatar) : ''
   await loadCurrentUser()
+  await loadFriendBrief()
   await loadHistory()
   bindRealtime()
   // 通知全局 store：当前打开的会话，命中此会话的实时消息不累加未读

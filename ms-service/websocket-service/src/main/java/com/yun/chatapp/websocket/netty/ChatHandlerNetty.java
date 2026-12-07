@@ -6,6 +6,7 @@ import com.yun.chatapp.common.model.Message;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import io.netty.handler.timeout.IdleState;
 import io.netty.handler.timeout.IdleStateEvent;
 import io.netty.util.AttributeKey;
@@ -78,7 +79,12 @@ public class ChatHandlerNetty extends SimpleChannelInboundHandler<Message> {
 
     @Override
     public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
-        if (evt instanceof IdleStateEvent e && e.state() == IdleState.READER_IDLE) {
+        if (evt instanceof WebSocketServerProtocolHandler.HandshakeComplete) {
+            // 握手完成即注册在线表，不等客户端第一条消息。
+            // WsAuthHandler 已在握手阶段写入 USER_ID；此处注册后，新登录用户立即具备接收推送能力，
+            // 消除原先等 25s 首心跳期间被 pushToUser 静默丢消息的窗口。
+            registerOnce(ctx.channel());
+        } else if (evt instanceof IdleStateEvent e && e.state() == IdleState.READER_IDLE) {
             log.info("连接空闲超时，主动断开, channel={}", ctx.channel().id());
             ctx.channel().close();
         } else {
@@ -95,6 +101,7 @@ public class ChatHandlerNetty extends SimpleChannelInboundHandler<Message> {
     private void registerOnce(Channel ch){
         if (!ch.attr(REGISTERED_KEY).compareAndSet(null, true)) return;
         Long userId = ch.attr(USER_ID_KEY).get();
+        if (userId == null) { ch.close(); return; }
         Channel old = CHANNELS.put(userId, ch);
         if (old != null && old != ch && old.isActive()) {
             log.info("用户 {} 新连接上线，关闭旧连接", userId);

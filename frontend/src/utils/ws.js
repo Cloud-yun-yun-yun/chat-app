@@ -1,3 +1,5 @@
+import { WS_BASE } from './env.js'
+
 let socketTask = null
 let connected = false
 let connecting = false // 正在建立连接，防止重复发起
@@ -28,7 +30,7 @@ export function connect() {
         // 关键：H5 平台上 uni.connectSocket 只有传入 success/complete 回调才返回 SocketTask，
         // 否则返回 Promise，导致 onOpen/onClose 等事件无法注册（连接虽建、心跳不发、消息被拦）。
         task = uni.connectSocket({
-            url: `ws://localhost:8878/ws/chat?token=${token}`, // 开发环境直连后端
+            url: `${WS_BASE}/ws/chat?token=${token}`,
             complete: () => {},
         })
     } catch (e) {
@@ -49,6 +51,11 @@ export function connect() {
         connecting = false
         retry = 0
         lastBeatAt = Date.now()
+        // 立刻打一条 PING：让服务端第一时间把本连接写入在线表。
+        // 否则要等 25s 后的第一条心跳，这期间别人发给本用户的消息会被静默丢弃。
+        setTimeout(() => {
+            if (connected) send({ type: 'PING' })
+        }, 50)
         startHeartbeat()
     })
 
