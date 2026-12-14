@@ -4,17 +4,15 @@ import com.yun.chatapp.common.config.RabbitMQConfig;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
-import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.context.annotation.Import;
 
 /**
  * WebSocket 推送服务启动类：
  * 纯 Netty 长连接服务，消费 RabbitMQ 消息并推送给在线用户；
- * 经 Feign 调用 group-service 内部接口获取群成员列表以完成推送分发。
+ * 接收者由业务服务查库算好随消息带过来，本服务只跟本机内存在线表配对，不再经 Feign 反查群成员。
  */
 @SpringBootApplication
 @EnableDiscoveryClient
-@EnableFeignClients(basePackages = "com.yun.chatapp.websocket.feign")
 @Import(RabbitMQConfig.class)
 public class WebsocketApplication {
 

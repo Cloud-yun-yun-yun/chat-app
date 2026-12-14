@@ -25,11 +25,15 @@ import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
@@ -242,13 +246,44 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
 
         // 入群：默认群昵称取用户昵称，后续可自行修改
         UserBriefVO meBrief = userService.listBriefByUserIds(List.of(userId)).get(userId);
+        String groupNickname = meBrief == null ? null : meBrief.nickname();
         groupMemberMapper.insert(GroupMember.builder()
                 .groupId(group.getId())
                 .userId(userId)
-                .groupNickname(meBrief == null ? null : meBrief.nickname())
+                .groupNickname(groupNickname)
                 .joinTime(LocalDateTime.now())
                 .build());
+
+        // 入群问候：作为一条普通群消息发到 MQ，走与用户发送消息完全相同的链路（落库→队列→消费→WSS 推送）。
+        // 用事务同步在提交后再发，确保消费端按 receiverIds 推送时，新成员关系已经对查库可见。
+        final Long joinedGroupId = group.getId();
+        final String helloNickname = StringUtils.hasText(groupNickname) ? groupNickname : "新成员";
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sendJoinHelloMessage(joinedGroupId, userId, helloNickname);
+                }
+            });
+        } else {
+            sendJoinHelloMessage(joinedGroupId, userId, helloNickname);
+        }
         return "加入成功";
+    }
+
+    /**
+     * 新成员入群问候：发送一条"大家好，我是xx"的普通群文本消息。
+     * 完全复用 sendGroupMessage 的链路（校验→落库→查接收者→发 MQ→WSS 实时推送），
+     * 发送者即新成员本人，因此业务层算接收者时会排除自己，群内其他在线成员可实时看到。
+     * 问候消息失败不应影响入群主流程，故此处吞掉异常仅记录日志。
+     */
+    private void sendJoinHelloMessage(Long groupId, Long userId, String nickname) {
+        try {
+            groupMessageService.sendGroupMessage(userId, groupId, GroupMessage.MSG_TYPE_TEXT,
+                    "大家好，我是" + nickname, null, null);
+        } catch (Exception e) {
+            log.warn("新成员入群问候消息发送失败, groupId={}, userId={}", groupId, userId, e);
+        }
     }
 
     @Transactional

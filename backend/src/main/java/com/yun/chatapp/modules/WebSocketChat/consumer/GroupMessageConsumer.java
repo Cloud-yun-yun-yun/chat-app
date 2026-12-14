@@ -5,9 +5,7 @@ import com.yun.chatapp.common.model.ChatType;
 import com.yun.chatapp.common.model.Message;
 import com.yun.chatapp.modules.WebSocketChat.ChatHandler;
 import com.yun.chatapp.modules.WebSocketChat.netty.ChatHandlerNetty;
-import com.yun.chatapp.modules.group.model.GroupMessage;
-import com.yun.chatapp.modules.group.model.GroupReadEvent;
-import com.yun.chatapp.modules.group.service.GroupMessageService;
+import com.yun.chatapp.modules.group.model.GroupMessageDTO;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -19,56 +17,63 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-/** chat.group.q 同时承载 GroupMessage 与 GroupReadEvent，按载荷类型分发到不同 @RabbitHandler。 */
+/**
+ * chat.group.q 统一承载 GroupMessageDTO（type 区分 CHAT / READ）。
+ * 接收者由业务层查库算好随消息带过来，这里只拿 receiverIds 跟本机内存在线表配对，
+ * 在线就推、不在线就不推，消费端不再查库、不依赖任何业务 Service。
+ */
 @RabbitListener(queues = RabbitMQConfig.QUEUE_GROUP, containerFactory = "rabbitListenerContainerFactory")
 public class GroupMessageConsumer {
 
-    private final GroupMessageService groupMessageService;
     /** Spring WebSocket 推送栈：websocket.spring.enable=true 时才注入，默认关闭则跳过该栈的推送 */
     private final Optional<ChatHandler> springWsHandler;
 
     @RabbitHandler
-    public void onGroupMessage(GroupMessage saved) {
+    public void onGroupMessage(GroupMessageDTO dto) {
+        List<Long> receiverIds = dto.getReceiverIds();
+        if (GroupMessageDTO.TYPE_READ.equals(dto.getType())) {
+            onGroupReadEvent(dto, receiverIds);
+        } else {
+            onGroupChat(dto, receiverIds);
+        }
+    }
+
+    /** 群消息：构造 CHAT 信封推给在线的接收者 */
+    private void onGroupChat(GroupMessageDTO dto, List<Long> receiverIds) {
         Message push = Message.builder()
                 .type(ChatHandlerNetty.MSG_TYPE_CHAT)
                 .chatType(ChatType.GROUP.code())
-                .groupId(saved.getGroupId())
-                .senderId(saved.getSenderId())
-                .msgType(saved.getMsgType())
-                .content(saved.getContent())
-                .audio(saved.getAudio())
-                .audioDuration(saved.getAudioDuration())
-                .data(saved)
+                .groupId(dto.getGroupId())
+                .senderId(dto.getSenderId())
+                .msgType(dto.getMsgType())
+                .content(dto.getContent())
+                .audio(dto.getAudio())
+                .audioDuration(dto.getAudioDuration())
+                .data(dto)
                 .build();
-        // 推送给除发送者外的群成员；发送方本地上行已乐观插入
-        // 注意：listMemberIds 返回的是不可变 List（Stream.toList），不能用 remove，用流过滤生成接收方列表
-        Long senderId = saved.getSenderId();
-        List<Long> memberIds = groupMessageService.listMemberIds(saved.getGroupId())
-                .stream()
-                .filter(id -> !id.equals(senderId))
-                .toList();
-        ChatHandlerNetty.pushToUsers(memberIds, push);
-        springWsHandler.ifPresent(h -> h.pushToUsers(memberIds, push));
+        pushToOnline(receiverIds, push);
     }
 
-    @RabbitHandler
-    public void onGroupReadEvent(GroupReadEvent readEvent) {
+    /** 群已读：构造 READ 信封推给在线的接收者，用于实时刷新最后一条消息的已读人数 */
+    private void onGroupReadEvent(GroupMessageDTO dto, List<Long> receiverIds) {
         Message push = Message.builder()
                 .type(ChatHandlerNetty.MSG_TYPE_READ)
                 .chatType(ChatType.GROUP.code())
-                .groupId(readEvent.groupId())
-                .senderId(readEvent.fromUserId())
-                .data(readEvent)
+                .groupId(dto.getGroupId())
+                .senderId(dto.getSenderId())
+                .data(dto)
                 .build();
-        // 已读事件推送给群内其他成员：对方在群聊页时，据此实时更新最后一条消息的已读人数
-        Long fromUserId = readEvent.fromUserId();
-        List<Long> memberIds = groupMessageService.listMemberIds(readEvent.groupId())
-                .stream()
-                .filter(id -> !id.equals(fromUserId))
-                .toList();
-        ChatHandlerNetty.pushToUsers(memberIds, push);
-        springWsHandler.ifPresent(h -> h.pushToUsers(memberIds, push));
+        pushToOnline(receiverIds, push);
         log.info("收到群已读事件: groupId={}, fromUserId={}, lastMsgId={}",
-                readEvent.groupId(), readEvent.fromUserId(), readEvent.lastMsgId());
+                dto.getGroupId(), dto.getSenderId(), dto.getLastMsgId());
+    }
+
+    /**
+     * 跟本机内存在线表配对推送：ChatHandlerNetty.pushToUser 内部按 userId 取 channel 并校验 isActive，
+     * 在线才写、不在线直接跳过。两套推送栈各自维护自己的在线表，互不干扰。
+     */
+    private void pushToOnline(List<Long> receiverIds, Message push) {
+        ChatHandlerNetty.pushToUsers(receiverIds, push);
+        springWsHandler.ifPresent(h -> h.pushToUsers(receiverIds, push));
     }
 }

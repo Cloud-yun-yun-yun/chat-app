@@ -96,13 +96,4 @@ public class GroupController {
     public Result<GroupDetailVO> groupDetail(@PathVariable Long groupId) {
         return Result.success(groupService.groupDetail(groupId));
     }
-
-    /**
-     * 内部接口：查询群成员 id 列表，供 websocket 服务推送分发使用。
-     * 不在网关路由，仅服务间 Feign 调用，免登录鉴权。
-     */
-    @GetMapping("/internal/{groupId}/member-ids")
-    public Result<List<Long>> memberIds(@PathVariable Long groupId) {
-        return Result.success(groupMessageService.listMemberIds(groupId));
-    }
 }

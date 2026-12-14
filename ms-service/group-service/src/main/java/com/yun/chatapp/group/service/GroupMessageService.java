@@ -7,7 +7,7 @@ import com.yun.chatapp.common.config.RabbitMQConfig;
 import com.yun.chatapp.common.context.BaseContext;
 import com.yun.chatapp.common.hadndler.BusinessException;
 import com.yun.chatapp.common.model.GroupMessage;
-import com.yun.chatapp.common.model.GroupReadEvent;
+import com.yun.chatapp.common.model.GroupMessageDTO;
 import com.yun.chatapp.common.model.Result;
 import com.yun.chatapp.group.dao.GroupMemberMapper;
 import com.yun.chatapp.group.dao.GroupMessageMapper;
@@ -158,12 +158,32 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
     }
 
     /**
-     * 发送群聊消息：写路径上完成校验与落库，把已保存的消息发布到队列，由消费者推送给群成员。
+     * 发送群聊消息：写路径上完成校验与落库，再查库算出接收者集合（群成员去掉发送者本人），
+     * 组装成统一的 MQ 传输体发布到队列。消费端只拿 receiverIds 跟本机内存在线表配对推送，
+     * 不再查库，也不再通过 Feign 反查群成员。
      */
     public GroupMessage sendGroupMessage(Long userId, Long groupId,
                                          String msgType, String content, String audio, Integer audioDuration) {
         GroupMessage saved = saveGroupMessage(userId, groupId, msgType, content, audio, audioDuration);
-        rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_GROUP, saved);
+        List<Long> receiverIds = listMemberIds(groupId).stream()
+                .filter(id -> !id.equals(userId))
+                .toList();
+        GroupMessageDTO dto = GroupMessageDTO.builder()
+                .type(GroupMessageDTO.TYPE_CHAT)
+                .receiverIds(receiverIds)
+                .id(saved.getId())
+                .groupId(saved.getGroupId())
+                .senderId(saved.getSenderId())
+                .senderName(saved.getSenderName())
+                .content(saved.getContent())
+                .msgType(saved.getMsgType())
+                .audio(saved.getAudio())
+                .audioDuration(saved.getAudioDuration())
+                .seqNo(saved.getSeqNo())
+                .readCount(saved.getReadCount())
+                .createTime(saved.getCreateTime())
+                .build();
+        rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_GROUP, dto);
         return saved;
     }
 
@@ -196,8 +216,21 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
             return;
         }
         stringRedisTemplate.opsForHash().put(key, field, String.valueOf(lastSeq));
-        GroupReadEvent readEvent = new GroupReadEvent(groupId, userId, LocalDateTime.now(), lastMessageId);
-        rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_GROUP, readEvent);
+        // 与群消息一致：业务层查库算出接收者（群成员去掉已读者本人），
+        // 统一封装成 GroupMessageDTO 发到队列，由消费端跟内存表配对推送。
+        List<Long> receiverIds = listMemberIds(groupId).stream()
+                .filter(id -> !id.equals(userId))
+                .toList();
+        GroupMessageDTO dto = GroupMessageDTO.builder()
+                .type(GroupMessageDTO.TYPE_READ)
+                .receiverIds(receiverIds)
+                .groupId(groupId)
+                .senderId(userId)
+                .id(lastMessageId)
+                .lastMsgId(lastMessageId)
+                .createTime(LocalDateTime.now())
+                .build();
+        rabbitTemplate.convertAndSend(RabbitMQConfig.CHAT_EXCHANGE, RabbitMQConfig.ROUTING_GROUP, dto);
     }
 
     /**
