@@ -2,6 +2,7 @@ import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { getCurrentUser, getMyGroups, listFriends, listFriendRequests } from '../api/bussiness.js'
 import { onMessage } from '../utils/ws.js'
+import { playMsgTip } from '../utils/msgSound.js'
 
 const pad = (n) => (n < 10 ? '0' + n : '' + n)
 
@@ -221,7 +222,7 @@ export const useMessageStore = defineStore('message', () => {
     if (!raw) return
     if (raw.type === 'READ') {
       applyReadReceipt(raw)
-      return
+      return // 已读回执不响
     }
     if (raw.type === 'NOTICE') {
       // 好友申请等通知：累计未读数并同步通讯录角标，
@@ -229,14 +230,30 @@ export const useMessageStore = defineStore('message', () => {
       friendRequestUnread.value += 1
       syncContactsBadge()
       uni.$emit('friendRequestNotice', raw)
+      playMsgTip('NOTICE') // 低频且重要，不节流
       return
     }
     if (raw.type !== 'CHAT') return
     if (raw.chatType === 'GROUP') {
       if (raw.groupId == null || !raw.data || raw.data.content == null) return
+      // 自己发的、或正打开着这个群（人在看）不响；其余走群聊 60s 冷却
+      const isMine = Number(raw.data.senderId) === Number(currentUserId.value)
+      const isActive = activeConversation.value &&
+          activeConversation.value.type === 'GROUP' &&
+          Number(activeConversation.value.id) === Number(raw.groupId)
+      if (!isMine && !isActive) playMsgTip('GROUP')
       await applyRealtimeGroup(Number(raw.groupId), raw.data)
     } else if (raw.chatType === 'USER') {
       if (!raw.data || raw.data.content == null) return
+      // 自己发的、或正打开着这个会话不响；其余走私聊 15s 冷却
+      const isMine = Number(raw.data.fromUserId) === Number(currentUserId.value)
+      const fromId = Number(raw.data.fromUserId)
+      const toId = Number(raw.data.toUserId)
+      const friendId = isMine ? toId : fromId
+      const isActive = activeConversation.value &&
+          activeConversation.value.type === 'USER' &&
+          Number(activeConversation.value.id) === friendId
+      if (!isMine && !isActive) playMsgTip('USER')
       await applyRealtimeUser(raw.data)
     }
   }
