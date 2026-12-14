@@ -121,8 +121,8 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
                     .groupId(groupId)
                     .senderId(userId)
                     .senderName(lookupGroupNickname(groupId, userId))
-                    .content(content)
-                    .msgType(normalizeMsgType(msgType))
+                    .content(previewContent(type, content))
+                    .msgType(type)
                     .audio(audio)
                     .audioDuration(audioDuration)
                     .image(image)
@@ -208,6 +208,23 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
 
     private String normalizeMsgType(String msgType) {
         return StringUtils.hasText(msgType) ? msgType : GroupMessage.MSG_TYPE_TEXT;
+    }
+
+    /**
+     * 非文本消息的 content 统一存为可展示占位文案：会话列表与消息列表直接上屏，
+     * 前端无需再按消息类型拼接文案；真实媒体信息存于 audio/image/file 等字段。
+     */
+    private String previewContent(String type, String content) {
+        if (GroupMessage.MSG_TYPE_AUDIO.equals(type)) {
+            return "[语音消息]";
+        }
+        if (GroupMessage.MSG_TYPE_IMAGE.equals(type)) {
+            return "[图片]";
+        }
+        if (GroupMessage.MSG_TYPE_FILE.equals(type)) {
+            return "[文件]";
+        }
+        return content;
     }
 
     /**

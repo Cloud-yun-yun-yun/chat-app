@@ -123,7 +123,7 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
                             .groupOwner(group.getGroupOwner())
                             .inviteCode(group.getInviteCode())
                             .createTime(group.getCreateTime())
-                            .lastMessage(latest == null ? null : latest.getContent())
+                            .lastMessage(latest == null ? null : previewText(latest))
                             .lastMessageType(latest == null ? null : latest.getMsgType())
                             .lastMessageTime(latest == null ? null : latest.getCreateTime())
                             .unreadCount(unreadByGroup.getOrDefault(group.getId(), 0L))
@@ -132,6 +132,25 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
                 .sorted(Comparator.comparing(GroupInfoVO::lastMessageTime,
                         Comparator.nullsFirst(Comparator.reverseOrder())))
                 .toList();
+    }
+
+    /** 会话最后一条消息的预览文案：新数据落库时 content 已是占位文本；存量媒体消息 content 可能为空，按消息类型兜底，避免前端误判为语音。 */
+    private String previewText(GroupMessage latest) {
+        String content = latest.getContent();
+        if (StringUtils.hasText(content)) {
+            return content;
+        }
+        String type = latest.getMsgType();
+        if (GroupMessage.MSG_TYPE_AUDIO.equals(type)) {
+            return "[语音消息]";
+        }
+        if (GroupMessage.MSG_TYPE_IMAGE.equals(type)) {
+            return "[图片]";
+        }
+        if (GroupMessage.MSG_TYPE_FILE.equals(type)) {
+            return "[文件]";
+        }
+        return content;
     }
 
     /**

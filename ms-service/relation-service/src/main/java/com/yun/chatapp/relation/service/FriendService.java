@@ -94,7 +94,7 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
                             .friendId(friendId)
                             .nickname(brief == null ? "好友" : brief.nickname())
                             .avatar(brief == null ? null : brief.avatar())
-                            .lastMessage(latest == null ? null : latest.getContent())
+                            .lastMessage(latest == null ? null : previewText(latest))
                             .lastMessageType(latest == null ? null : latest.getMsgType())
                             .lastMessageTime(latest == null ? null : latest.getCreateTime())
                             .lastMessageId(latest == null ? null : latest.getSeqNo())
@@ -106,6 +106,25 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
                         .comparing(FriendVO::lastMessageTime,
                                 java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
                 .toList();
+    }
+
+    /** 会话最后一条消息的预览文案：新数据落库时 content 已是占位文本；存量媒体消息 content 可能为空，按消息类型兜底，避免前端误判为语音。 */
+    private String previewText(PrivateMessage latest) {
+        String content = latest.getContent();
+        if (StringUtils.hasText(content)) {
+            return content;
+        }
+        String type = latest.getMsgType();
+        if (PrivateMessage.MSG_TYPE_AUDIO.equals(type)) {
+            return "[语音消息]";
+        }
+        if (PrivateMessage.MSG_TYPE_IMAGE.equals(type)) {
+            return "[图片]";
+        }
+        if (PrivateMessage.MSG_TYPE_FILE.equals(type)) {
+            return "[文件]";
+        }
+        return content;
     }
 
     /**

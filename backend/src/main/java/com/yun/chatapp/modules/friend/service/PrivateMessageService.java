@@ -113,6 +113,23 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
     }
 
     /**
+     * 非文本消息的 content 统一存为可展示占位文案：会话列表与消息列表直接上屏，
+     * 前端无需再按消息类型拼接文案；真实媒体信息存于 audio/image/file 等字段。
+     */
+    private String previewContent(String type, String content) {
+        if (PrivateMessage.MSG_TYPE_AUDIO.equals(type)) {
+            return "[语音消息]";
+        }
+        if (PrivateMessage.MSG_TYPE_IMAGE.equals(type)) {
+            return "[图片]";
+        }
+        if (PrivateMessage.MSG_TYPE_FILE.equals(type)) {
+            return "[文件]";
+        }
+        return content;
+    }
+
+    /**
      * 严谨新增私聊消息：以「会话关系键」为粒度加分布式锁，把「生成序列号 + 幂等校验 + 落库」
      * 串行化，杜绝并发下同一会话内消息乱序、序列重复或重复入库。
      * 序列号生成采用 Redis 原子自增 + 库内最大序列号双重检查，Redis 数据丢失时自动补齐基线。
@@ -139,12 +156,13 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
                 return existing;
             }
 
+            String type = normalizeMsgType(msgType);
             PrivateMessage message = PrivateMessage.builder()
                     .fromUserId(fromUserId)
                     .fromName(lookupNickname(fromUserId))
                     .toUserId(toUserId)
-                    .content(content)
-                    .msgType(normalizeMsgType(msgType))
+                    .content(previewContent(type, content))
+                    .msgType(type)
                     .audio(audio)
                     .audioDuration(audioDuration)
                     .image(image)

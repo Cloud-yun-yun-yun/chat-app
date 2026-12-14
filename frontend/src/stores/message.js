@@ -32,16 +32,9 @@ const sortTime = (timeStr) => {
   return isNaN(t) ? 0 : t
 }
 
-// 会话列表最后一条消息的预览文案：语音/图片/文件消息正文为空，统一显示固定占位；
-// msgType 用于实时消息精确判断，time 用于会话列表接口（无 msgType）兜底判断"确实有消息"
-const formatLastPreview = (content, time, msgType) => {
-  if (msgType === 'AUDIO') return '[语音消息]'
-  if (msgType === 'IMAGE') return '[图片]'
-  if (msgType === 'FILE') return '[文件]'
-  // 遗留数据无 msgType 的语音消息：正文为空且有时刻的兜底为语音
-  if (!content && time) return '[语音消息]'
-  return content || ''
-}
+// 会话列表最后一条消息的预览文案：媒体消息 content 已由后端统一存为占位文本
+// （[语音消息]/[图片]/[文件]），前端直接上屏，无需再按消息类型判断
+const formatLastPreview = (content) => content || ''
 
 // 全局消息状态层：会话列表（含未读数）+ 好友列表 + 底部 tabBar 角标
 // WebSocket 消息在 store 实例化时注册的唯一全局回调中被消费，与页面生命周期解耦，
@@ -114,7 +107,7 @@ export const useMessageStore = defineStore('message', () => {
       id: g.id,
       nickname: g.groupName,
       avatar: g.avatar || '',
-      lastMessage: formatLastPreview(g.lastMessage, g.lastMessageTime, g.lastMessageType),
+      lastMessage: formatLastPreview(g.lastMessage),
       time: formatTime(g.lastMessageTime),
       sort: sortTime(g.lastMessageTime),
       unread: g.unreadCount || 0,
@@ -124,7 +117,7 @@ export const useMessageStore = defineStore('message', () => {
       id: f.friendId,
       nickname: f.nickname,
       avatar: f.avatar || '',
-      lastMessage: formatLastPreview(f.lastMessage, f.lastMessageTime, f.lastMessageType),
+      lastMessage: formatLastPreview(f.lastMessage),
       time: formatTime(f.lastMessageTime),
       sort: sortTime(f.lastMessageTime),
       lastMsgStatus: f.lastMessageStatus,
@@ -160,7 +153,7 @@ export const useMessageStore = defineStore('message', () => {
       id: groupId,
       nickname: old.nickname,
       avatar: old.avatar || '',
-      lastMessage: formatLastPreview(data.content, data.createTime, data.msgType),
+      lastMessage: formatLastPreview(data.content),
       time: formatTime(data.createTime),
       unread: isActive ? 0 : (old.unread || 0) + 1,
     })
@@ -194,7 +187,7 @@ export const useMessageStore = defineStore('message', () => {
       id: old.id,
       nickname: old.nickname,
       avatar: old.avatar || '',
-      lastMessage: formatLastPreview(data.content, data.createTime, data.msgType),
+      lastMessage: formatLastPreview(data.content),
       time: formatTime(data.createTime),
       lastMsgStatus,
       unread,
