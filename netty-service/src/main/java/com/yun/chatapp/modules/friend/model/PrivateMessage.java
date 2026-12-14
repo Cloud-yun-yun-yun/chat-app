@@ -18,6 +18,8 @@ public class PrivateMessage {
 
     public static final String MSG_TYPE_TEXT = "TEXT";
     public static final String MSG_TYPE_AUDIO = "AUDIO";
+    public static final String MSG_TYPE_IMAGE = "IMAGE";
+    public static final String MSG_TYPE_FILE = "FILE";
     public static final String STATUS_PENDING = "PENDING";
     public static final String STATUS_DELIVERED = "DELIVERED";
     public static final String STATUS_READED = "READED";
@@ -31,6 +33,10 @@ public class PrivateMessage {
     private String msgType = MSG_TYPE_TEXT;
     private String audio;
     private Integer audioDuration;
+    private String image;
+    private String fileName;
+    private String file;
+    private Long fileSize;
     @Builder.Default
     private String status = STATUS_PENDING;
     private String relationKey;

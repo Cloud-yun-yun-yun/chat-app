@@ -51,6 +51,10 @@ public class GroupMessageConsumer {
                 .content(dto.getContent())
                 .audio(dto.getAudio())
                 .audioDuration(dto.getAudioDuration())
+                .image(dto.getImage())
+                .fileName(dto.getFileName())
+                .file(dto.getFile())
+                .fileSize(dto.getFileSize())
                 .data(dto)
                 .build();
         pushToOnline(receiverIds, push);

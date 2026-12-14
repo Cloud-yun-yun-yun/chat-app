@@ -32,10 +32,14 @@ const sortTime = (timeStr) => {
   return isNaN(t) ? 0 : t
 }
 
-// 会话列表最后一条消息的预览文案：语音消息正文为空，统一显示固定占位；
+// 会话列表最后一条消息的预览文案：语音/图片/文件消息正文为空，统一显示固定占位；
 // msgType 用于实时消息精确判断，time 用于会话列表接口（无 msgType）兜底判断"确实有消息"
 const formatLastPreview = (content, time, msgType) => {
-  if (msgType === 'AUDIO' || (!content && time)) return '[语音消息]'
+  if (msgType === 'AUDIO') return '[语音消息]'
+  if (msgType === 'IMAGE') return '[图片]'
+  if (msgType === 'FILE') return '[文件]'
+  // 遗留数据无 msgType 的语音消息：正文为空且有时刻的兜底为语音
+  if (!content && time) return '[语音消息]'
   return content || ''
 }
 
@@ -110,7 +114,7 @@ export const useMessageStore = defineStore('message', () => {
       id: g.id,
       nickname: g.groupName,
       avatar: g.avatar || '',
-      lastMessage: formatLastPreview(g.lastMessage, g.lastMessageTime),
+      lastMessage: formatLastPreview(g.lastMessage, g.lastMessageTime, g.lastMessageType),
       time: formatTime(g.lastMessageTime),
       sort: sortTime(g.lastMessageTime),
       unread: g.unreadCount || 0,
@@ -120,7 +124,7 @@ export const useMessageStore = defineStore('message', () => {
       id: f.friendId,
       nickname: f.nickname,
       avatar: f.avatar || '',
-      lastMessage: formatLastPreview(f.lastMessage, f.lastMessageTime),
+      lastMessage: formatLastPreview(f.lastMessage, f.lastMessageTime, f.lastMessageType),
       time: formatTime(f.lastMessageTime),
       sort: sortTime(f.lastMessageTime),
       lastMsgStatus: f.lastMessageStatus,
@@ -235,7 +239,9 @@ export const useMessageStore = defineStore('message', () => {
     }
     if (raw.type !== 'CHAT') return
     if (raw.chatType === 'GROUP') {
-      if (raw.groupId == null || !raw.data || raw.data.content == null) return
+      // 文本/图片/文件均为有效 CHAT：图片与文件消息的 content 为空，需按 image/file 兜底判断
+      const hasBody = raw.data && (raw.data.content != null || raw.data.image != null || raw.data.file != null)
+      if (raw.groupId == null || !hasBody) return
       // 自己发的、或正打开着这个群（人在看）不响；其余走群聊 60s 冷却
       const isMine = Number(raw.data.senderId) === Number(currentUserId.value)
       const isActive = activeConversation.value &&
@@ -244,7 +250,8 @@ export const useMessageStore = defineStore('message', () => {
       if (!isMine && !isActive) playMsgTip('GROUP')
       await applyRealtimeGroup(Number(raw.groupId), raw.data)
     } else if (raw.chatType === 'USER') {
-      if (!raw.data || raw.data.content == null) return
+      const hasBody = raw.data && (raw.data.content != null || raw.data.image != null || raw.data.file != null)
+      if (!hasBody) return
       // 自己发的、或正打开着这个会话不响；其余走私聊 15s 冷却
       const isMine = Number(raw.data.fromUserId) === Number(currentUserId.value)
       const fromId = Number(raw.data.fromUserId)

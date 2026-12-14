@@ -94,6 +94,7 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
                             .nickname(brief == null ? "好友" : brief.nickname())
                             .avatar(brief == null ? null : brief.avatar())
                             .lastMessage(latest == null ? null : latest.getContent())
+                            .lastMessageType(latest == null ? null : latest.getMsgType())
                             .lastMessageTime(latest == null ? null : latest.getCreateTime())
                             .lastMessageId(latest == null ? null : latest.getSeqNo())
                             .lastMessageStatus(lastIsMine ? latest.getStatus() : null)
@@ -264,7 +265,8 @@ public class FriendService extends ServiceImpl<FriendMapper, Friend> {
             // 同意后，接收方作为发送方，走私聊队列发送默认打招呼消息给申请方
             try {
                 privateMessageService.sendPrivateMessage(
-                        userId, request.getFromUserId(), PrivateMessage.MSG_TYPE_TEXT, DEFAULT_GREETING, null, null);
+                        userId, request.getFromUserId(), PrivateMessage.MSG_TYPE_TEXT, DEFAULT_GREETING,
+                        null, null, null, null, null, null);
             } catch (Exception e) {
                 log.error("同意好友申请后发送打招呼消息失败：from={}, to={}", userId, request.getFromUserId(), e);
             }

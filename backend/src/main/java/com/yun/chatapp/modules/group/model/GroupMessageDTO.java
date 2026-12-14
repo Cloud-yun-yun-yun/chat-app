@@ -38,6 +38,10 @@ public class GroupMessageDTO {
     private String msgType;
     private String audio;
     private Integer audioDuration;
+    private String image;
+    private String fileName;
+    private String file;
+    private Long fileSize;
     private Long seqNo;
     private Long readCount;
     private LocalDateTime createTime;

@@ -81,9 +81,10 @@ export const getMyGroups = () =>
 export const getGroupMessages = (groupId) =>
   request({ url: `/api/group/${groupId}/messages` })
 
-// 发送群聊消息：HTTP 入队，由 MQ 消费者推送给除发送者外的群成员
-export const sendGroupMessage = (groupId, content, msgType, audio, audioDuration) =>
-  request({ url: '/api/group/send', method: 'POST', data: { groupId, content, msgType, audio, audioDuration } })
+// 发送群聊消息：HTTP 入队，由 MQ 消费者推送给除发送者外的群成员。
+// 图片/文件消息各自携带对应字段：IMAGE 传 image；FILE 传 file + fileName + fileSize
+export const sendGroupMessage = (groupId, content, msgType, audio, audioDuration, image, fileName, file, fileSize) =>
+  request({ url: '/api/group/send', method: 'POST', data: { groupId, content, msgType, audio, audioDuration, image, fileName, file, fileSize } })
 
 // 标记群消息已读：lastMessageId 为已读游标，进入群聊页 / 收到新消息时调用
 export const markGroupMessagesRead = (groupId, lastMessageId) =>
@@ -147,9 +148,10 @@ export const markPrivateMessagesRead = (friendId, lastId) =>
     method: 'PUT',
   })
 
-// 发送私聊消息：HTTP 入队，由 MQ 消费者推送给收发双方
-export const sendPrivateMessage = (toUserId, content, msgType, audio, audioDuration) =>
-  request({ url: '/api/friend/send', method: 'POST', data: { toUserId, content, msgType, audio, audioDuration } })
+// 发送私聊消息：HTTP 入队，由 MQ 消费者推送给收发双方。
+// 图片/文件消息各自携带对应字段：IMAGE 传 image；FILE 传 file + fileName + fileSize
+export const sendPrivateMessage = (toUserId, content, msgType, audio, audioDuration, image, fileName, file, fileSize) =>
+  request({ url: '/api/friend/send', method: 'POST', data: { toUserId, content, msgType, audio, audioDuration, image, fileName, file, fileSize } })
 
 // ========== 对象存储模块 ==========
 
@@ -229,3 +231,9 @@ function uploadByUni(filePath, dir) {
 
 // 上传语音文件：固定落到 audio 目录，返回 { key, url }
 export const uploadAudio = (filePath) => uploadToObjectStorage(filePath, 'audio')
+
+// 上传图片：固定落到 image 目录，返回 { key, url }
+export const uploadImage = (filePath) => uploadToObjectStorage(filePath, 'image')
+
+// 上传普通文件：固定落到 file 目录，返回 { key, url }
+export const uploadFileAttachment = (filePath) => uploadToObjectStorage(filePath, 'file')

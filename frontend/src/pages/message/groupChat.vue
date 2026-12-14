@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
-import { getGroupMessages, getUserBriefs, getCurrentUser, sendGroupMessage, markGroupMessagesRead, getGroupReadCount } from '../../api/bussiness.js'
+import { getGroupMessages, getUserBriefs, getCurrentUser, sendGroupMessage, markGroupMessagesRead, getGroupReadCount, uploadImage, uploadFileAttachment } from '../../api/bussiness.js'
 import { onMessage } from '../../utils/ws'
 import { useMessageStore } from '../../stores/message.js'
 
@@ -66,6 +66,10 @@ const toViewItem = (raw) => {
     msgType: raw.msgType || 'TEXT',
     audio: raw.audio,
     audioDuration: raw.audioDuration,
+    image: raw.image,
+    fileName: raw.fileName,
+    file: raw.file,
+    fileSize: raw.fileSize,
     time: formatTime(raw.createTime),
     readCount: raw.readCount,
   }
@@ -201,6 +205,68 @@ const handleSendAudio = async ({ key, duration }) => {
   }
 }
 
+// 发送图片：先上传对象存储拿到 key，再作为 IMAGE 消息发出；本地路径先占位乐观展示
+const handleSendImage = async (path) => {
+  const tempId = 'tmp-' + Date.now() + '-' + tempSeq++
+  chatRef.value?.pushMessage({
+    id: tempId,
+    mine: true,
+    nickname: '我',
+    avatar: '',
+    senderId: currentUserId,
+    msgType: 'IMAGE',
+    image: path,
+    time: formatTime(new Date().toISOString()),
+  })
+  try {
+    uni.showLoading({ title: '发送中' })
+    const { key } = await uploadImage(path)
+    uni.hideLoading()
+    const saved = await sendGroupMessage(groupId.value, '', 'IMAGE', null, null, key)
+    await fillUsers([saved])
+    chatRef.value?.replaceMessage(tempId, toViewItem(saved))
+    lastMsgId = Number(saved.id)
+    markGroupMessagesRead(groupId.value, lastMsgId).catch(() => {})
+    loadReadCount(lastMsgId)
+  } catch (e) {
+    uni.hideLoading()
+    chatRef.value?.removeMessage(tempId)
+    uni.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
+  }
+}
+
+// 发送文件：先上传对象存储拿到 key，再作为 FILE 消息发出，文件卡片先占位乐观展示
+const handleSendFile = async ({ path, name, size }) => {
+  const tempId = 'tmp-' + Date.now() + '-' + tempSeq++
+  chatRef.value?.pushMessage({
+    id: tempId,
+    mine: true,
+    nickname: '我',
+    avatar: '',
+    senderId: currentUserId,
+    msgType: 'FILE',
+    file: path,
+    fileName: name,
+    fileSize: size,
+    time: formatTime(new Date().toISOString()),
+  })
+  try {
+    uni.showLoading({ title: '发送中' })
+    const { key } = await uploadFileAttachment(path)
+    uni.hideLoading()
+    const saved = await sendGroupMessage(groupId.value, '', 'FILE', null, null, null, name, key, size)
+    await fillUsers([saved])
+    chatRef.value?.replaceMessage(tempId, toViewItem(saved))
+    lastMsgId = Number(saved.id)
+    markGroupMessagesRead(groupId.value, lastMsgId).catch(() => {})
+    loadReadCount(lastMsgId)
+  } catch (e) {
+    uni.hideLoading()
+    chatRef.value?.removeMessage(tempId)
+    uni.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
+  }
+}
+
 onLoad(async (query) => {
   groupId.value = query.groupId || ''
   groupName.value = decodeURIComponent(query.groupName || '群聊')
@@ -229,5 +295,7 @@ onUnload(() => {
       @right-click="openGroupDetail"
       @send="handleSend"
       @send-audio="handleSendAudio"
+      @send-image="handleSendImage"
+      @send-file="handleSendFile"
   />
 </template>

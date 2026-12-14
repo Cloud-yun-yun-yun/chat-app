@@ -31,6 +31,12 @@ public class PrivateMessage {
     /** 消息类型：语音 */
     public static final String MSG_TYPE_AUDIO = "AUDIO";
 
+    /** 消息类型：图片 */
+    public static final String MSG_TYPE_IMAGE = "IMAGE";
+
+    /** 消息类型：文件 */
+    public static final String MSG_TYPE_FILE = "FILE";
+
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -42,7 +48,7 @@ public class PrivateMessage {
 
     private String content;
 
-    /** 消息类型：TEXT=文本 AUDIO=语音，默认文本 */
+    /** 消息类型：TEXT=文本 AUDIO=语音 IMAGE=图片 FILE=文件，默认文本 */
     @Builder.Default
     private String msgType = MSG_TYPE_TEXT;
 
@@ -51,6 +57,18 @@ public class PrivateMessage {
 
     /** 语音时长（秒）：消息类型为 AUDIO 时使用，用于播放气泡展示 */
     private Integer audioDuration;
+
+    /** 图片文件 key：消息类型为 IMAGE 时必填，用于回显，如 image/xxx.png */
+    private String image;
+
+    /** 原始文件名（含后缀）：消息类型为 FILE 时必填，前端文件卡片展示 */
+    private String fileName;
+
+    /** 文件 key：消息类型为 FILE 时必填，预览/下载路径，如 file/xxx.pdf */
+    private String file;
+
+    /** 文件大小（字节）：消息类型为 FILE 时使用，前端文件卡片展示 */
+    private Long fileSize;
 
     /** 送达状态，默认处理中，new 与 builder 两种方式都生效 */
     @Builder.Default

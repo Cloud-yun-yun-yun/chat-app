@@ -9,6 +9,10 @@ CREATE TABLE private_message (
     msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT',
     audio VARCHAR(255),
     audio_duration INT,
+    image VARCHAR(255),
+    file_name VARCHAR(255),
+    file VARCHAR(255),
+    file_size BIGINT,
     status VARCHAR(16) NOT NULL,
     relation_key VARCHAR(32),
     seq_no BIGINT NOT NULL DEFAULT 0,
@@ -49,6 +53,12 @@ ALTER TABLE private_message ADD COLUMN IF NOT EXISTS seq_no BIGINT NOT NULL DEFA
 ALTER TABLE private_message ADD COLUMN IF NOT EXISTS msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT';
 ALTER TABLE private_message ADD COLUMN IF NOT EXISTS audio VARCHAR(255);
 ALTER TABLE private_message ADD COLUMN IF NOT EXISTS audio_duration INT;
+
+-- 存量库升级：私聊消息表增加图片与文件字段（IMAGE=图片 FILE=文件，新库建表已包含）
+ALTER TABLE private_message ADD COLUMN IF NOT EXISTS image VARCHAR(255);
+ALTER TABLE private_message ADD COLUMN IF NOT EXISTS file_name VARCHAR(255);
+ALTER TABLE private_message ADD COLUMN IF NOT EXISTS file VARCHAR(255);
+ALTER TABLE private_message ADD COLUMN IF NOT EXISTS file_size BIGINT;
 
 -- 存量库升级：好友申请表增加接收者已读字段（0=未读 1=已读，新库建表已包含）
 ALTER TABLE friend_request ADD COLUMN IF NOT EXISTS to_user_read SMALLINT NOT NULL DEFAULT 0;

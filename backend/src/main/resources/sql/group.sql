@@ -24,6 +24,10 @@ CREATE TABLE group_message (
     msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT',
     audio VARCHAR(255),
     audio_duration INT,
+    image VARCHAR(255),
+    file_name VARCHAR(255),
+    file VARCHAR(255),
+    file_size BIGINT,
     seq_no BIGINT NOT NULL DEFAULT 0,
     read_count BIGINT NOT NULL DEFAULT 0,
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -43,3 +47,9 @@ ALTER TABLE group_message ADD COLUMN IF NOT EXISTS read_count BIGINT NOT NULL DE
 ALTER TABLE group_message ADD COLUMN IF NOT EXISTS msg_type VARCHAR(16) NOT NULL DEFAULT 'TEXT';
 ALTER TABLE group_message ADD COLUMN IF NOT EXISTS audio VARCHAR(255);
 ALTER TABLE group_message ADD COLUMN IF NOT EXISTS audio_duration INT;
+
+-- 存量库升级：群消息表增加图片与文件字段（IMAGE=图片 FILE=文件，新库建表已包含）
+ALTER TABLE group_message ADD COLUMN IF NOT EXISTS image VARCHAR(255);
+ALTER TABLE group_message ADD COLUMN IF NOT EXISTS file_name VARCHAR(255);
+ALTER TABLE group_message ADD COLUMN IF NOT EXISTS file VARCHAR(255);
+ALTER TABLE group_message ADD COLUMN IF NOT EXISTS file_size BIGINT;

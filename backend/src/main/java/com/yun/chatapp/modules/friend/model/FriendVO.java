@@ -8,6 +8,7 @@ public record FriendVO(
         String nickname,
         String avatar,
         String lastMessage,
+        String lastMessageType,
         java.time.LocalDateTime lastMessageTime,
         Long lastMessageId,
         String lastMessageStatus,

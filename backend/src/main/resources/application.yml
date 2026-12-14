@@ -15,6 +15,10 @@ spring:
     name: chatapp
   profiles:
     active: dev
+  # 本应用不使用 JMX 管理；默认开启会注册 RMI connector，触发 LocalRMIServerSocketFactory
+  # 的远端连接拒绝噪音日志（仅日志噪音，不影响运行），因此显式关闭
+  jmx:
+    enabled: false
   datasource:
     driver-class-name: org.postgresql.Driver
 

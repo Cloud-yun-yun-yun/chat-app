@@ -13,4 +13,8 @@ public record Message(
         String content,
         String audio,
         Integer audioDuration,
+        String image,
+        String fileName,
+        String file,
+        Long fileSize,
         Object data) {}

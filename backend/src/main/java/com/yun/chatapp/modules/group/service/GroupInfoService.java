@@ -119,6 +119,7 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
                             .inviteCode(group.getInviteCode())
                             .createTime(group.getCreateTime())
                             .lastMessage(latest == null ? null : latest.getContent())
+                            .lastMessageType(latest == null ? null : latest.getMsgType())
                             .lastMessageTime(latest == null ? null : latest.getCreateTime())
                             .unreadCount(unreadByGroup.getOrDefault(group.getId(), 0L))
                             .build();
@@ -280,7 +281,7 @@ public class GroupInfoService extends ServiceImpl<GroupInfoMapper, GroupInfo> {
     private void sendJoinHelloMessage(Long groupId, Long userId, String nickname) {
         try {
             groupMessageService.sendGroupMessage(userId, groupId, GroupMessage.MSG_TYPE_TEXT,
-                    "大家好，我是" + nickname, null, null);
+                    "大家好，我是" + nickname, null, null, null, null, null, null);
         } catch (Exception e) {
             log.warn("新成员入群问候消息发送失败, groupId={}, userId={}", groupId, userId, e);
         }

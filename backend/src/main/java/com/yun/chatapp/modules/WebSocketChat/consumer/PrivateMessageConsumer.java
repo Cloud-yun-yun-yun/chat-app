@@ -37,6 +37,10 @@ public class PrivateMessageConsumer {
                 .content(saved.getContent())
                 .audio(saved.getAudio())
                 .audioDuration(saved.getAudioDuration())
+                .image(saved.getImage())
+                .fileName(saved.getFileName())
+                .file(saved.getFile())
+                .fileSize(saved.getFileSize())
                 .data(saved)
                 .build();
         // 只推接收方；发送方已在前端本地乐观更新（刷新页面时按历史消息重新拉取）
