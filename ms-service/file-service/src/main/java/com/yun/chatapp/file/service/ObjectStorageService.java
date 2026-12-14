@@ -2,7 +2,6 @@ package com.yun.chatapp.file.service;
 
 import com.yun.chatapp.common.hadndler.BusinessException;
 import com.yun.chatapp.file.config.StorageConfigProperties;
-import jakarta.annotation.PostConstruct;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -29,8 +28,11 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 @RequiredArgsConstructor
 public class ObjectStorageService {
 
-    /** 单文件大小上限：5MB（头像/图片消息场景足够） */
+    /** 单文件大小上限：头像/图片/语音等媒体场景足够 */
     public static final long MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+    /** 单文件大小上限：普通文件（文档/表格/压缩包等消息附件） */
+    public static final long MAX_FILE_SIZE_FILE = 100 * 1024 * 1024;
 
     /** 允许的图片媒体类型（浏览器上报的 jpeg 类型五花八门，统一归一化到 image/jpeg） */
     private static final String TYPE_JPEG = "image/jpeg";
@@ -47,26 +49,54 @@ public class ObjectStorageService {
     private static final String TYPE_OGG = "audio/ogg";
     private static final String TYPE_WEBM_AUDIO = "audio/webm";
 
+    /** 允许的普通文件媒体类型：文件消息使用，覆盖常用文档/压缩包格式 */
+    private static final String TYPE_PDF = "application/pdf";
+    private static final String TYPE_DOC = "application/msword";
+    private static final String TYPE_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    private static final String TYPE_XLS = "application/vnd.ms-excel";
+    private static final String TYPE_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final String TYPE_PPT = "application/vnd.ms-powerpoint";
+    private static final String TYPE_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    private static final String TYPE_TXT = "text/plain";
+    private static final String TYPE_ZIP = "application/zip";
+    private static final String TYPE_RAR = "application/vnd.rar";
+    private static final String TYPE_7Z = "application/x-7z-compressed";
+
     private final S3Client s3Client;
     private final StorageConfigProperties storageConfig;
 
     /**
-     * 上传文件到 bucket 的 dir/ 目录，返回对象 key（如 dir/uuid.png）。
-     * 校验：非空、大小 ≤5MB、Content-Type + 文件魔数双重白名单。
+     * 上传文件到 bucket 的 dir/ 目录，返回对象 key（如 dir/uuid.pdf）。
+     * 校验：非空、大小按类别限额（图片/音频 ≤5MB，普通文件 ≤100MB）、
+     * Content-Type + 文件魔数双重白名单，另加空壳文件防御。
      */
     public String upload(MultipartFile file, String dir) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "文件不能为空");
         }
-        if (file.getSize() > MAX_FILE_SIZE) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "文件大小不能超过 5MB");
-        }
+
         String contentType = normalizeContentType(file.getContentType());
         byte[] head = peek(file);
-        if (!isAllowedImage(head, contentType) && !isAllowedAudio(head, contentType)) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "仅支持图片(jpg/png/webp/gif)或音频(mp3/m4a/aac/wav/amr/webm/ogg)文件");
+        // 空壳防御：文件头读不任何有效字节（全 0），视为损坏/模拟文件，魔数与
+        // Content-Type 白名单都无法兜底，直接拒绝入库，避免"大小正常、内容全 0"的对象污染存储
+        if (isBlankContent(head)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST,
+                    "文件内容无效（空壳文件），请重新选择文件");
         }
-        return doUpload(file::getInputStream, file.getSize(), contentType, dir);
+        if (isAllowedImage(head, contentType) || isAllowedAudio(head, contentType)) {
+            if (file.getSize() > MAX_FILE_SIZE) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "文件大小不能超过 5MB");
+            }
+        } else if (isAllowedFile(head, contentType)) {
+            if (file.getSize() > MAX_FILE_SIZE_FILE) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "文件大小不能超过 100MB");
+            }
+        } else {
+            throw new BusinessException(HttpStatus.BAD_REQUEST,
+                    "仅支持图片(jpg/png/webp/gif)、音频(mp3/m4a/aac/wav/amr/webm/ogg)或"
+                            + "文件(pdf/doc/docx/xls/xlsx/ppt/pptx/txt/zip/rar/7z)文件");
+        }
+        return doUpload(file::getInputStream, file.getSize(), contentType, head, dir);
     }
 
     /**
@@ -76,21 +106,34 @@ public class ObjectStorageService {
         if (data == null || data.length == 0) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "文件不能为空");
         }
-        if (data.length > MAX_FILE_SIZE) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "文件大小不能超过 5MB");
-        }
+
         String normalized = normalizeContentType(contentType);
-        if (!isAllowedImage(data, normalized) && !isAllowedAudio(data, normalized)) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "仅支持图片(jpg/png/webp/gif)或音频(mp3/m4a/aac/wav/amr/webm/ogg)文件");
+        byte[] head = peek(data);
+        if (isBlankContent(head)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST,
+                    "文件内容无效（空壳文件），请重新选择文件");
         }
-        return doUpload(() -> new ByteArrayInputStream(data), data.length, normalized, dir);
+        if (isAllowedImage(head, normalized) || isAllowedAudio(head, normalized)) {
+            if (data.length > MAX_FILE_SIZE) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "文件大小不能超过 5MB");
+            }
+        } else if (isAllowedFile(head, normalized)) {
+            if (data.length > MAX_FILE_SIZE_FILE) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "文件大小不能超过 100MB");
+            }
+        } else {
+            throw new BusinessException(HttpStatus.BAD_REQUEST,
+                    "仅支持图片(jpg/png/webp/gif)、音频(mp3/m4a/aac/wav/amr/webm/ogg)或"
+                            + "文件(pdf/doc/docx/xls/xlsx/ppt/pptx/txt/zip/rar/7z)文件");
+        }
+        return doUpload(() -> new ByteArrayInputStream(data), data.length, normalized, head, dir);
     }
 
-    private String doUpload(CheckedInputStreamSupplier supplier, long size,
-                            String contentType, String dir) {
+    private String doUpload(CheckedInputStreamSupplier supplier, long size, String contentType,
+                            byte[] head, String dir) {
         String key = dir.replaceAll("/+$", "") + "/"
                 + UUID.randomUUID().toString().replace("-", "")
-                + extensionOf(contentType);
+                + extensionOf(contentType, head);
 
         PutObjectRequest putRequest = PutObjectRequest.builder()
                 .bucket(storageConfig.getBucket())
@@ -130,6 +173,26 @@ public class ObjectStorageService {
         }
     }
 
+    /** 取字节数组头部 12 字节，用于魔数识别 */
+    private byte[] peek(byte[] data) {
+        byte[] head = new byte[Math.min(12, data.length)];
+        System.arraycopy(data, 0, head, 0, head.length);
+        return head;
+    }
+
+    /** 空壳判定：读到的头部字节全部为 0（或被截断到 0 字节） */
+    private boolean isBlankContent(byte[] head) {
+        if (head == null || head.length == 0) {
+            return true;
+        }
+        for (byte b : head) {
+            if (b != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private boolean isAllowedImage(byte[] head, String contentType) {
         return isPng(head) || isJpeg(head) || isGif(head) || isWebp(head)
                 || TYPE_JPEG.equals(contentType)
@@ -166,6 +229,54 @@ public class ObjectStorageService {
                 || TYPE_AMR.equals(contentType)
                 || TYPE_OGG.equals(contentType)
                 || TYPE_WEBM_AUDIO.equals(contentType);
+    }
+
+    /** 文件白名单：魔数命中 或 Content-Type 属于文档/压缩包类型。docx/xlsx/pptx 与 zip 同为 PK 容器，
+     * 仅凭魔数无法细分，故以魔数识别大类、Content-Type 细分小类，两种来源任一命中即可。 */
+    private boolean isAllowedFile(byte[] head, String contentType) {
+        return isPdf(head) || isZipContainer(head) || isOle2(head) || is7z(head) || isRar(head)
+                || TYPE_PDF.equals(contentType)
+                || TYPE_DOC.equals(contentType)
+                || TYPE_DOCX.equals(contentType)
+                || TYPE_XLS.equals(contentType)
+                || TYPE_XLSX.equals(contentType)
+                || TYPE_PPT.equals(contentType)
+                || TYPE_PPTX.equals(contentType)
+                || TYPE_TXT.equals(contentType)
+                || TYPE_ZIP.equals(contentType)
+                || TYPE_RAR.equals(contentType)
+                || TYPE_7Z.equals(contentType);
+    }
+
+    /** PDF：%PDF- */
+    private static boolean isPdf(byte[] h) {
+        return h.length >= 5 && h[0] == '%' && h[1] == 'P' && h[2] == 'D' && h[3] == 'F' && h[4] == '-';
+    }
+
+    /** ZIP 容器：PK\x03\x04（标准 zip/docx/xlsx/pptx 均由 PK 头开始） */
+    private static boolean isZipContainer(byte[] h) {
+        return h.length >= 4 && h[0] == 'P' && h[1] == 'K' && h[2] == 0x03 && h[3] == 0x04;
+    }
+
+    /** OLE2 复合文档（旧版 doc/xls/ppt）：D0 CF 11 E0 A1 B1 1A E1 */
+    private static boolean isOle2(byte[] h) {
+        return h.length >= 8 && (h[0] & 0xFF) == 0xD0 && (h[1] & 0xFF) == 0xCF
+                && (h[2] & 0xFF) == 0x11 && (h[3] & 0xFF) == 0xE0
+                && (h[4] & 0xFF) == 0xA1 && (h[5] & 0xFF) == 0xB1
+                && (h[6] & 0xFF) == 0x1A && (h[7] & 0xFF) == 0xE1;
+    }
+
+    /** 7z：37 7A BC AF 27 1C */
+    private static boolean is7z(byte[] h) {
+        return h.length >= 6 && (h[0] & 0xFF) == 0x37 && (h[1] & 0xFF) == 0x7A
+                && (h[2] & 0xFF) == 0xBC && (h[3] & 0xFF) == 0xAF
+                && (h[4] & 0xFF) == 0x27 && (h[5] & 0xFF) == 0x1C;
+    }
+
+    /** RAR：Rar!\x1A\x07（兼容 1.5 与 5.x 签名） */
+    private static boolean isRar(byte[] h) {
+        return h.length >= 7 && h[0] == 'R' && h[1] == 'a' && h[2] == 'r' && h[3] == '!'
+                && (h[4] & 0xFF) == 0x1A && (h[5] & 0xFF) == 0x07;
     }
 
     /** MP3：ID3 头 或 MPEG 帧同步字（0xFF Ex） */
@@ -219,11 +330,15 @@ public class ObjectStorageService {
             case "audio/x-wav", "audio/wave", "audio/x-pn-wav" -> TYPE_WAV;
             case "audio/mp3", "audio/x-mp3", "audio/mpeg3", "audio/x-mpeg-3" -> TYPE_MP3;
             case "audio/x-amr", "audio/amr-wb" -> TYPE_AMR;
+            case "application/x-pdf", "application/acrobat" -> TYPE_PDF;
+            case "application/x-zip-compressed", "application/x-zip", "application/octet-stream-zip" -> TYPE_ZIP;
+            case "application/x-rar-compressed" -> TYPE_RAR;
             default -> lower;
         };
     }
 
-    private String extensionOf(String contentType) {
+    /** 按 Content-Type 返回扩展名；未知类型时按魔数兜底补扩展名，识别不出返回空串（key 无后缀也可正常存取） */
+    private String extensionOf(String contentType, byte[] head) {
         return switch (contentType) {
             case TYPE_JPEG -> ".jpg";
             case TYPE_PNG -> ".png";
@@ -236,7 +351,70 @@ public class ObjectStorageService {
             case TYPE_AMR -> ".amr";
             case TYPE_OGG -> ".ogg";
             case TYPE_WEBM_AUDIO -> ".webm";
-            default -> "";
+            case TYPE_PDF -> ".pdf";
+            case TYPE_DOC -> ".doc";
+            case TYPE_DOCX -> ".docx";
+            case TYPE_XLS -> ".xls";
+            case TYPE_XLSX -> ".xlsx";
+            case TYPE_PPT -> ".ppt";
+            case TYPE_PPTX -> ".pptx";
+            case TYPE_TXT -> ".txt";
+            case TYPE_ZIP -> ".zip";
+            case TYPE_RAR -> ".rar";
+            case TYPE_7Z -> ".7z";
+            // 浏览器 Content-Type 与已知类型对不上时，按魔数兜底补上真实扩展名，
+            // 避免生成无后缀 key，导致下载/打开时系统无法按扩展名匹配应用
+            default -> {
+                if (isPdf(head)) {
+                    yield ".pdf";
+                }
+                if (isZipContainer(head)) {
+                    yield ".zip";
+                }
+                if (isOle2(head)) {
+                    yield ".doc";
+                }
+                if (is7z(head)) {
+                    yield ".7z";
+                }
+                if (isRar(head)) {
+                    yield ".rar";
+                }
+                if (isJpeg(head)) {
+                    yield ".jpg";
+                }
+                if (isPng(head)) {
+                    yield ".png";
+                }
+                if (isGif(head)) {
+                    yield ".gif";
+                }
+                if (isWebp(head)) {
+                    yield ".webp";
+                }
+                if (isMp3(head)) {
+                    yield ".mp3";
+                }
+                if (isM4a(head)) {
+                    yield ".m4a";
+                }
+                if (isAac(head)) {
+                    yield ".aac";
+                }
+                if (isWav(head)) {
+                    yield ".wav";
+                }
+                if (isAmr(head)) {
+                    yield ".amr";
+                }
+                if (isOgg(head)) {
+                    yield ".ogg";
+                }
+                if (isWebmAudio(head)) {
+                    yield ".webm";
+                }
+                yield "";
+            }
         };
     }
 

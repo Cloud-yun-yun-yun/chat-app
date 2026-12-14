@@ -231,7 +231,7 @@ const REQ_ANDROID_FILE = 0x0f01
 const RESULT_OK = -1
 const androidPickFileBusy = ref(false)
 
-// Android 系统文件选择器：ACTION_GET_CONTENT 打开，result 里取 content:// 传回 AndroidFilePicker.consume
+// Android 系统文件选择器：ACTION_GET_CONTENT 打开，result 里取 content:// 走 androidConsumeUri 复制到私有目录
 const androidPickFile = () => {
   if (androidPickFileBusy.value) return // 去重：等待系统选择器返回期间忽略重复点击
   androidPickFileBusy.value = true

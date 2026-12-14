@@ -70,7 +70,8 @@ public class GroupController {
         Long userId = BaseContext.getCurrentId();
         return Result.success(groupMessageService.sendGroupMessage(
                 userId, message.groupId(), message.msgType(), message.content(),
-                message.audio(), message.audioDuration()));
+                message.audio(), message.audioDuration(),
+                message.image(), message.file(), message.fileName(), message.fileSize()));
     }
 
     /**

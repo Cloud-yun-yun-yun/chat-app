@@ -19,6 +19,8 @@ public class PrivateMessage implements Serializable {
 
     public static final String MSG_TYPE_TEXT = "TEXT";
     public static final String MSG_TYPE_AUDIO = "AUDIO";
+    public static final String MSG_TYPE_IMAGE = "IMAGE";
+    public static final String MSG_TYPE_FILE = "FILE";
 
     private Long id;
     private Long fromUserId;
@@ -29,6 +31,10 @@ public class PrivateMessage implements Serializable {
     private String msgType = MSG_TYPE_TEXT;
     private String audio;
     private Integer audioDuration;
+    private String image;
+    private String fileName;
+    private String file;
+    private Long fileSize;
     private String status;
     private String relationKey;
     private Long seqNo;

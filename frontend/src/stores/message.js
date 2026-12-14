@@ -137,10 +137,6 @@ export const useMessageStore = defineStore('message', () => {
       nickname: f.nickname,
       avatar: f.avatar || '',
     }))
-    // 排查日志：只打印"接口返回的原始数据"与"拼好的 chatList"，便于对齐字段
-    console.log('[loadAll][raw] groups =', JSON.stringify(groups))
-    console.log('[loadAll][raw] friendList =', JSON.stringify(friendList))
-    console.log('[loadAll][built] chatList =', JSON.stringify(chatList))
     syncTabBadge()
   }
 

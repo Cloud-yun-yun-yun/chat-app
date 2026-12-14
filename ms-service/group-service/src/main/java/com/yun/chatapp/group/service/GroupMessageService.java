@@ -76,12 +76,21 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
      * 序列号生成采用 Redis 原子自增 + 库内最大序列号双重检查，Redis 数据丢失时自动补齐基线。
      */
     public GroupMessage saveGroupMessage(Long userId, Long groupId,
-                                         String msgType, String content, String audio, Integer audioDuration) {
+                                         String msgType, String content, String audio, Integer audioDuration,
+                                         String image, String file, String fileName, Long fileSize) {
         checkMember(groupId, userId);
         String type = normalizeMsgType(msgType);
         if (GroupMessage.MSG_TYPE_AUDIO.equals(type)) {
             if (!StringUtils.hasText(audio)) {
                 throw new BusinessException(HttpStatus.BAD_REQUEST, "语音消息缺少音频文件");
+            }
+        } else if (GroupMessage.MSG_TYPE_IMAGE.equals(type)) {
+            if (!StringUtils.hasText(image)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "图片消息缺少图片文件");
+            }
+        } else if (GroupMessage.MSG_TYPE_FILE.equals(type)) {
+            if (!StringUtils.hasText(file)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "文件消息缺少文件");
             }
         } else {
             if (!StringUtils.hasText(content)) {
@@ -116,6 +125,10 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
                     .msgType(normalizeMsgType(msgType))
                     .audio(audio)
                     .audioDuration(audioDuration)
+                    .image(image)
+                    .file(file)
+                    .fileName(fileName)
+                    .fileSize(fileSize)
                     .seqNo(seqNo)
                     .readCount(1L)
                     .createTime(LocalDateTime.now())
@@ -163,8 +176,10 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
      * 不再查库，也不再通过 Feign 反查群成员。
      */
     public GroupMessage sendGroupMessage(Long userId, Long groupId,
-                                         String msgType, String content, String audio, Integer audioDuration) {
-        GroupMessage saved = saveGroupMessage(userId, groupId, msgType, content, audio, audioDuration);
+                                         String msgType, String content, String audio, Integer audioDuration,
+                                         String image, String file, String fileName, Long fileSize) {
+        GroupMessage saved = saveGroupMessage(userId, groupId, msgType, content, audio, audioDuration,
+                image, file, fileName, fileSize);
         List<Long> receiverIds = listMemberIds(groupId).stream()
                 .filter(id -> !id.equals(userId))
                 .toList();
@@ -179,6 +194,10 @@ public class GroupMessageService extends ServiceImpl<GroupMessageMapper, GroupMe
                 .msgType(saved.getMsgType())
                 .audio(saved.getAudio())
                 .audioDuration(saved.getAudioDuration())
+                .image(saved.getImage())
+                .fileName(saved.getFileName())
+                .file(saved.getFile())
+                .fileSize(saved.getFileSize())
                 .seqNo(saved.getSeqNo())
                 .readCount(saved.getReadCount())
                 .createTime(saved.getCreateTime())

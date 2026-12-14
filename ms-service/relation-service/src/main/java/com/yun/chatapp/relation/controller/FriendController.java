@@ -78,7 +78,8 @@ public class FriendController {
         Long userId = BaseContext.getCurrentId();
         return Result.success(privateMessageService.sendPrivateMessage(
                 userId, message.toUserId(), message.msgType(), message.content(),
-                message.audio(), message.audioDuration()));
+                message.audio(), message.audioDuration(),
+                message.image(), message.file(), message.fileName(), message.fileSize()));
     }
 
     @PutMapping("/{friendId}/read")

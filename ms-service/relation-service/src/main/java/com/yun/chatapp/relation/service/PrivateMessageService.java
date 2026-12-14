@@ -75,7 +75,8 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
         return count != null && count > 0;
     }
 
-    public void validatePrivateMessage(Long fromUserId, Long toUserId, String msgType, String content, String audio) {
+    public void validatePrivateMessage(Long fromUserId, Long toUserId, String msgType, String content, String audio,
+                                       String image, String file, String fileName, Long fileSize) {
         if (toUserId == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "缺少目标用户");
         }
@@ -86,6 +87,18 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
         if (PrivateMessage.MSG_TYPE_AUDIO.equals(type)) {
             if (!StringUtils.hasText(audio)) {
                 throw new BusinessException(HttpStatus.BAD_REQUEST, "语音消息缺少音频文件");
+            }
+            return;
+        }
+        if (PrivateMessage.MSG_TYPE_IMAGE.equals(type)) {
+            if (!StringUtils.hasText(image)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "图片消息缺少图片文件");
+            }
+            return;
+        }
+        if (PrivateMessage.MSG_TYPE_FILE.equals(type)) {
+            if (!StringUtils.hasText(file)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "文件消息缺少文件");
             }
             return;
         }
@@ -107,8 +120,9 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
      * 序列号生成采用 Redis 原子自增 + 库内最大序列号双重检查，Redis 数据丢失时自动补齐基线。
      */
     public PrivateMessage savePrivateMessage(Long fromUserId, Long toUserId,
-                                             String msgType, String content, String audio, Integer audioDuration) {
-        validatePrivateMessage(fromUserId, toUserId, msgType, content, audio);
+                                             String msgType, String content, String audio, Integer audioDuration,
+                                             String image, String file, String fileName, Long fileSize) {
+        validatePrivateMessage(fromUserId, toUserId, msgType, content, audio, image, file, fileName, fileSize);
 
         String relationKey = PrivateMessage.relationKey(fromUserId, toUserId);
         RLock lock = redissonClient.getLock(SAVE_LOCK_PREFIX + relationKey);
@@ -135,6 +149,10 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
                     .msgType(normalizeMsgType(msgType))
                     .audio(audio)
                     .audioDuration(audioDuration)
+                    .image(image)
+                    .file(file)
+                    .fileName(fileName)
+                    .fileSize(fileSize)
                     .relationKey(relationKey)
                     .seqNo(seqNo)
                     .createTime(LocalDateTime.now())
@@ -180,8 +198,10 @@ public class PrivateMessageService extends ServiceImpl<PrivateMessageMapper, Pri
      * 发送私聊：写路径上完成校验与落库，把已保存的消息发布到队列，由消费者负责推送。
      */
     public PrivateMessage sendPrivateMessage(Long fromUserId, Long toUserId,
-                                             String msgType, String content, String audio, Integer audioDuration) {
-        PrivateMessage saved = savePrivateMessage(fromUserId, toUserId, msgType, content, audio, audioDuration);
+                                             String msgType, String content, String audio, Integer audioDuration,
+                                             String image, String file, String fileName, Long fileSize) {
+        PrivateMessage saved = savePrivateMessage(fromUserId, toUserId, msgType, content, audio, audioDuration,
+                image, file, fileName, fileSize);
         // 落库成功即代表已送达（DELIVERED），更新后再发布到队列，保证消费者拿到的是最新状态
         update(new LambdaUpdateWrapper<PrivateMessage>()
                 .eq(PrivateMessage::getId, saved.getId())
