@@ -192,6 +192,8 @@ onShow(() => {
 </script>
 <template>
   <view class="message-page">
+    <view class="status-bar-placeholder"></view>
+
     <!-- 头部：Tab 切换 + 右上角 + -->
     <view class="page-header">
       <view class="header-tabs">
@@ -359,7 +361,7 @@ onShow(() => {
 
 .page-header {
   position: fixed; /* 钉在视口顶部，脱离文档流，页面滚动也不再跟着动 */
-  top: 0;
+  top: var(--status-bar-height);
   left: 0;
   right: 0;
   height: 50px;
@@ -410,8 +412,8 @@ onShow(() => {
 }
 /* ---- 消息列表 ---- */
 .page-body {
-  height: calc(100vh - 50px); /* 整屏减去 fixed 头部的高度，正好占满剩余空间 */
-  margin-top: 50px; /* 顶部让出 fixed 头部的高度 */
+  height: calc(100vh - 50px - var(--status-bar-height)); /* 整屏减去状态栏 + fixed 头部的高度 */
+  margin-top: 50px; /* 占位块已让出状态栏，这里只需再让出 fixed 头部的高度 */
   background-color: #f8f8f8;
   overflow-y: auto; /* 列表区域内部滚动 */
 }
@@ -430,7 +432,7 @@ onShow(() => {
 /* 菜单本体 */
 .popover-menu {
   position: absolute;
-  top: 50px; /* 贴着头部的底部出现 */
+  top: calc(50px + var(--status-bar-height)); /* 贴着头部的底部出现 */
   right: 15px; /* 贴着右边 */
   z-index: 99; /* 在遮罩之上 */
 

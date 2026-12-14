@@ -110,6 +110,7 @@ onLoad((query) => {
 
 <template>
   <view class="group-detail-page">
+    <view class="status-bar-placeholder"></view>
     <view class="detail-header">
       <view class="header-left" @click="goBack">
         <uni-icons type="left" size="30"></uni-icons>

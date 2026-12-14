@@ -4,6 +4,7 @@ import { onShow } from '@dcloudio/uni-app'
 import Avatar from "../../components/avatar/avatar.vue";
 import { getCurrentUser, updateCurrentUser, uploadAvatar, logout } from '../../api/bussiness.js'
 import { resolveFileUrl } from '../../utils/file.js'
+import { disconnect } from '../../utils/ws.js'
 
 const user = ref(null)
 const nickname = ref('')
@@ -134,6 +135,7 @@ const handleLogout = () => {
       }
       uni.removeStorageSync('token')
       uni.showToast({ title: '已退出登录', icon: 'none' })
+      disconnect()
       setTimeout(() => {
         uni.reLaunch({ url: '/pages/login/login' })
       }, 500)
@@ -144,6 +146,8 @@ const handleLogout = () => {
 
 <template>
   <view class="setting-page">
+    <view class="status-bar-placeholder"></view>
+
     <!-- 顶部导航栏 -->
     <view class="nav-bar">
       <view class="back-btn" @click="goBack">
@@ -221,7 +225,6 @@ const handleLogout = () => {
   height: 88rpx;
   background-color: #ffffff;
   padding: 0 20rpx;
-  /* 如果有状态栏高度，可以加上 padding-top: var(--status-bar-height); */
 }
 
 .back-btn {

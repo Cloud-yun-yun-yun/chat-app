@@ -97,6 +97,8 @@ onUnload(() => {
 
 <template>
   <view class="login-page">
+    <view class="status-bar-placeholder"></view>
+
     <view class="center-box">
       <!-- 欢迎标题，让页面不那么空 -->
       <view class="welcome-title">欢迎登录</view>
@@ -141,6 +143,11 @@ onUnload(() => {
   justify-content: flex-start; /* 垂直方向改为靠上 */
   padding-top: 15%;
   box-sizing: border-box;
+}
+
+/* 登录页背景不是纯白，状态栏占位块跟随页面背景 */
+.login-page .status-bar-placeholder {
+  background-color: #f7f9fc;
 }
 
 .center-box {

@@ -166,6 +166,8 @@ defineExpose({ setMessages, pushMessage, replaceMessage, removeMessage, markRead
 
 <template>
   <view class="chat-view-page">
+    <view class="status-bar-placeholder"></view>
+
     <view class="chat-view-header">
       <view class="header-left">
         <uni-icons type="left" size="30" @click="goBack"></uni-icons>

@@ -103,6 +103,8 @@ onUnload(() => {
 
 <template>
   <view class="friend-request-page">
+    <view class="status-bar-placeholder"></view>
+
     <view class="req-header">
       <view class="header-left">
         <uni-icons type="left" size="30" @click="goBack"></uni-icons>

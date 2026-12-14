@@ -66,6 +66,10 @@ export function connect() {
     })
 
     socketTask.onClose(() => {
+        // 只处理当前活跃连接的关闭事件。
+        // resume()/disconnect() 会换掉 socketTask，旧连接的 onClose 若延迟到
+        // 新连接建立之后才触发，不能让它把新的 connected 状态改回去。
+        if (socketTask !== task) return
         connected = false
         connecting = false
         stopHeartbeat()
@@ -158,7 +162,32 @@ export function disconnect() {
         reconnectTimer = null
     }
     if (socketTask) {
-        socketTask.close()
+        try { socketTask.close() } catch (e) {}
         socketTask = null
     }
+}
+
+// 应用从后台回到前台时调用（App.vue 的 onShow）。
+// 手机切后台会冻结 JS 线程，心跳定时器停摆，WebSocket 被系统/NAT 断开，
+// 但 onClose 回调往往不会执行，导致 connected 停留在 true 形成"假连接"，
+// 之后 connect() 会被 `if (connected || connecting) return` 挡掉而永不重连，
+// 服务端也就不会重新打印"用户上线"。
+// 这里无条件清掉旧连接与陈旧状态后重建，保证前后端在线状态一致。
+export function resume() {
+    const token = uni.getStorageSync('token')
+    if (!token) return // 未登录（或已退出登录）不做任何事
+
+    stopHeartbeat()
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
+    }
+    if (socketTask) {
+        try { socketTask.close() } catch (e) {}
+        socketTask = null
+    }
+    connected = false
+    connecting = false
+    manualClose = false
+    connect()
 }

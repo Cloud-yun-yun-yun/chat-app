@@ -131,6 +131,8 @@ onShow(() => {
 
 <template>
   <view class="contacts-page">
+    <view class="status-bar-placeholder"></view>
+
     <!-- 头部：标题 + 添加 -->
     <view class="page-header">
       <text class="header-title">通讯录</text>
@@ -228,7 +230,7 @@ onShow(() => {
 
 .page-header {
   position: fixed;
-  top: 0;
+  top: var(--status-bar-height);
   left: 0;
   right: 0;
   height: 50px;
@@ -255,8 +257,8 @@ onShow(() => {
 }
 
 .page-body {
-  height: calc(100vh - 50px);
-  margin-top: 50px;
+  height: calc(100vh - 50px - var(--status-bar-height));
+  margin-top: 50px; /* 占位块已让出状态栏，这里只需再让出 fixed 头部的高度 */
   background-color: #f8f8f8;
   overflow-y: auto;
 }

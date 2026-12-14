@@ -28,6 +28,8 @@ const handleClick = () => {
 
 <template>
   <view class="my-page">
+    <view class="status-bar-placeholder"></view>
+
     <!-- 头部区域：左头像（对象存储回显），右文本 -->
     <view class="page-head" @click="handleClick">
       <avatar ring :user="userInfo" :size="120" />
@@ -55,7 +57,6 @@ const handleClick = () => {
 <style scoped>
 /* 页面整体背景 */
 .my-page {
-  margin-top: 10px;
   min-height: 100vh;
   background-color: #f7f7f7;
   display: flex;
