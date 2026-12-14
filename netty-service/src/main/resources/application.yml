@@ -1,0 +1,15 @@
+websocket:
+  enable: true
+  port: 8878
+
+spring:
+  application:
+    name: netty-service
+  main:
+    web-application-type: none # 纯 Netty 推送服务，不启动内嵌 Servlet 容器
+  profiles:
+    active: dev
+
+logging:
+  level:
+    root: info

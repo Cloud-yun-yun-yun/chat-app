@@ -1,6 +1,5 @@
-package com.yun.chatapp.modules.WebSocketChat.netty;
+package com.yun.chatapp.websocket.netty;
 
-import com.yun.chatapp.common.hadndler.BusinessException;
 import com.yun.chatapp.common.model.ChatType;
 import com.yun.chatapp.common.model.Message;
 import io.netty.channel.Channel;
@@ -54,17 +53,10 @@ public class ChatHandlerNetty extends SimpleChannelInboundHandler<Message> {
             sendError(ctx, "不支持的会话类型: " + req.chatType());
             return;
         }
-        try{
-            switch (chatType) {
-                case USER -> sendError(ctx, "私聊消息请通过 HTTP 接口发送");
-                case GROUP -> sendError(ctx, "群聊消息请通过 HTTP 接口发送");
-                case NOTICE -> sendError(ctx, "通知由服务端推送，无需客户端发送");
-            }
-        } catch (BusinessException e) {
-            sendError(ctx, e.getMessage());
-        } catch (Exception e) {
-            log.error("处理消息失败, userId={}, req={}", userId, req, e);
-            sendError(ctx, "服务器内部错误");
+        switch (chatType) {
+            case USER -> sendError(ctx, "私聊消息请通过 HTTP 接口发送");
+            case GROUP -> sendError(ctx, "群聊消息请通过 HTTP 接口发送");
+            case NOTICE -> sendError(ctx, "通知由服务端推送，无需客户端发送");
         }
     }
 
@@ -81,7 +73,8 @@ public class ChatHandlerNetty extends SimpleChannelInboundHandler<Message> {
     public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
         if (evt instanceof WebSocketServerProtocolHandler.HandshakeComplete) {
             // 握手完成即注册在线表，不等客户端第一条消息。
-            // 否则新登录用户在首次心跳（前端 25s）之前处于"隐身"状态，发给他的消息会被静默丢弃。
+            // WsAuthHandler 已在握手阶段写入 USER_ID；此处注册后，新登录用户立即具备接收推送能力，
+            // 消除原先等 25s 首心跳期间被 pushToUser 静默丢消息的窗口。
             registerOnce(ctx.channel());
         } else if (evt instanceof IdleStateEvent e && e.state() == IdleState.READER_IDLE) {
             log.info("连接空闲超时，主动断开, channel={}", ctx.channel().id());

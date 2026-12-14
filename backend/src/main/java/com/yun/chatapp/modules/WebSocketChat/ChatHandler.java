@@ -21,9 +21,10 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /**
- * Spring WebSocket 推送栈：仅作为 MQ 消费者的推送目标，不再接收聊天上送（同 Netty 版 ChatHandlerNetty）。
- * 默认关闭（websocket.spring.enable=false）；启用后，ChatMessageConsumer 会同时推送给 Netty 与这里，
- * 两个栈各自推给自己维护的连接，互不冲突。
+ * Spring WebSocket 推送栈：本服务唯一的 WSS 实现，作为 MQ 消费者的推送目标，不接收聊天上送。
+ * 默认关闭（websocket.spring.enable=false）；开启 local 自包含模式时置 true，
+ * 由本服务 consumer 消费 MQ 后推给这里维护的在线连接。
+ * 常规部署走独立的 netty-service，本类不启用。
  */
 @Component
 @ConditionalOnProperty(prefix = "websocket.spring", name = "enable", havingValue = "true", matchIfMissing = false)
@@ -33,6 +34,12 @@ public class ChatHandler extends TextWebSocketHandler {
 
     /** 消息信封类型：聊天消息 */
     public static final String MSG_TYPE_CHAT = "CHAT";
+
+    /** 消息信封类型：已读回执 */
+    public static final String MSG_TYPE_READ = "READ";
+
+    /** 消息信封类型：通知（好友申请等） */
+    public static final String MSG_TYPE_NOTICE = "NOTICE";
 
     /** 消息信封类型：心跳 Ping */
     public static final String MSG_TYPE_PING = "PING";
