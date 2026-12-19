@@ -99,7 +99,7 @@ class UserFlowTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(1))
-                .andExpect(jsonPath("$.data.phone").value(matchesPattern("1\\d{2}****\\d{4}")))
+                .andExpect(jsonPath("$.data.phone").value(matchesPattern("1\\d{2}\\*{4}\\d{4}")))
                 .andExpect(jsonPath("$.data.nickname").value(matchesPattern("成员.*")));
 
         mockMvc.perform(post("/api/msg/update")

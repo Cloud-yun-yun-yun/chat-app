@@ -1,0 +1,75 @@
+{
+	"pages": [
+		{
+			"path": "pages/login/login"
+		},
+		{
+			"path": "pages/message/message"
+		},
+		{
+			"path": "pages/contacts/contacts"
+		},
+		{
+			"path": "pages/my/my"
+		},
+		{
+			"path": "pages/message/groupChat",
+			"style": {
+				"app-plus": {
+					"softinputMode": "adjustResize"
+				}
+			}
+		},
+		{
+			"path": "pages/message/friendChat",
+			"style": {
+				"app-plus": {
+					"softinputMode": "adjustResize"
+				}
+			}
+		},
+		{
+			"path": "pages/message/groupDetail"
+		},
+		{
+			"path": "pages/message/friendRequest"
+		},
+		{
+			"path": "pages/my/setting"
+		}
+	],
+	"tabBar": {
+		"color": "#999999",
+		"selectedColor": "#007AFF",
+		"backgroundColor": "#FFFFFF",
+		"list": [
+			{
+				"pagePath": "pages/message/message",
+				"text": "消息",
+				"iconPath": "static/tab/message.png",
+				"selectedIconPath": "static/tab/message-active.png"
+			},
+			{
+				"pagePath": "pages/contacts/contacts",
+				"text": "通讯录",
+				"iconPath": "static/tab/contacts.png",
+				"selectedIconPath": "static/tab/contacts-active.png"
+			},
+			{
+				"pagePath": "pages/my/my",
+				"text": "我的",
+				"iconPath": "static/tab/my.png",
+				"selectedIconPath": "static/tab/my-active.png"
+			}
+		]
+	},
+	"easycom": {
+		"autoscan": true,
+		"custom": {
+			"^uni-(.*)": "@dcloudio/uni-ui/lib/uni-$1/uni-$1.vue"
+		}
+	},
+	"globalStyle": {
+		"navigationStyle": "custom"
+	}
+}
