@@ -102,22 +102,40 @@ const markRead = (lastMsgId) => {
   })
 }
 
-// 最新一条我方消息：只有它展示状态标签（已读 / 已送达），其余不展示
-const latestMineMsg = computed(() => {
-  for (let i = messages.value.length - 1; i >= 0; i--) {
-    if (messages.value[i].mine) return messages.value[i]
+// 本对话序列号最大的消息：只有它展示已读/未读（或群已读人数）
+// 取消息 id 最大者；末尾尚未确认的乐观临时消息（tmp-xxx）id 非数字，排在最后即视为最新
+const latestMessage = computed(() => {
+  const list = messages.value
+  if (list.length === 0) return null
+  let target = null
+  let maxId = -1
+  for (const m of list) {
+    const mid = Number(m.id)
+    if (!isNaN(mid) && mid > maxId) {
+      maxId = mid
+      target = m
+    }
   }
-  return null
+  const last = list[list.length - 1]
+  if (isNaN(Number(last.id))) target = last
+  return target
 })
+
+// 序列号最大的消息是我方发送的才展示状态标签；对方消息不展示
+const statusTargetMsg = computed(() => {
+  const m = latestMessage.value
+  return m && m.mine ? m : null
+})
+
 const statusLabel = computed(() => {
-  const m = latestMineMsg.value
+  const m = statusTargetMsg.value
   if (!m || !m.status) return ''
   return m.status === 'READED' ? '已读' : '已送达'
 })
 
-// 群聊已读人数标签：只在最新一条我方消息上展示"N人已读"
+// 群聊已读人数标签：只在序列号最大的我方消息上展示"N人已读"
 const latestMineReadLabel = computed(() => {
-  const m = latestMineMsg.value
+  const m = statusTargetMsg.value
   if (!m || !m.readCount) return ''
   return `${m.readCount}人已读`
 })
@@ -397,8 +415,8 @@ defineExpose({ setMessages, pushMessage, replaceMessage, removeMessage, markRead
           :id="'msg-' + msg.id"
           :msg="msg"
           :show-nickname="showNickname"
-          :status-label="msg.mine && msg.id === latestMineMsg?.id ? statusLabel : ''"
-          :read-count-label="msg.mine && msg.id === latestMineMsg?.id ? latestMineReadLabel : ''"
+          :status-label="msg.id === latestMessage?.id ? statusLabel : ''"
+          :read-count-label="msg.id === latestMessage?.id ? latestMineReadLabel : ''"
       />
     </scroll-view>
 
