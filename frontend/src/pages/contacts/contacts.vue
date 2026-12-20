@@ -3,9 +3,7 @@ import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { pinyin } from 'pinyin-pro'
 import { listFriends, searchFriend, sendFriendRequest } from '../../api/bussiness.js'
-import { useMessageStore } from '../../stores/message.js'
-
-const messageStore = useMessageStore()
+import { loadFriendRequestUnread, friendRequestUnread } from '../../utils/message.js'
 const friendList = ref([]) // [{ friendId, nickname, avatar }]
 
 // ----- 添加好友弹层 -----
@@ -125,7 +123,7 @@ const loadFriends = async () => {
 onShow(() => {
   loadFriends()
   // 进入通讯录时同步好友申请未读数（含 tabBar 角标）
-  messageStore.loadFriendRequestUnread()
+  loadFriendRequestUnread()
 })
 </script>
 
@@ -147,7 +145,7 @@ onShow(() => {
           <uni-icons type="personadd" size="24" color="#ffffff"></uni-icons>
         </view>
         <text class="contact-name">新的朋友</text>
-        <view v-if="messageStore.friendRequestUnread > 0" class="new-friend-reddot"></view>
+        <view v-if="friendRequestUnread > 0" class="new-friend-reddot"></view>
       </view>
 
       <view v-if="friendGroups.length === 0" class="empty-tip">

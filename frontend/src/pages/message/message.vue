@@ -1,6 +1,5 @@
 <script setup>
 import { ref } from 'vue'
-import { storeToRefs } from 'pinia'
 import { onShow } from '@dcloudio/uni-app'
 import {
   createGroup,
@@ -10,11 +9,14 @@ import {
   removeFriend,
 } from '../../api/bussiness.js'
 import { connect } from '../../utils/ws.js'
-import { useMessageStore } from '../../stores/message.js'
-
-const messageStore = useMessageStore()
-// 会话列表与好友列表由全局 store 统一维护，页面只读消费
-const { conversations: messageList, friends: friendList } = storeToRefs(messageStore)
+// 会话列表与好友列表由全局消息模块统一维护，页面只读消费
+import {
+  conversations as messageList,
+  friends as friendList,
+  loadAll,
+  loadFriendRequestUnread,
+  markConversationRead,
+} from '../../utils/message.js'
 
 const showMenu = ref(false)
 const activeTab = ref('chat') // chat=会话列表 / friends=好友列表
@@ -28,8 +30,8 @@ const applyMessage = ref('')
 
 // 点击会话：私聊去 friendChat，群聊去 groupChat
 const openChat = (item) => {
-  // 进入会话即视为已读：store 内本地清零未读并同步角标，持久化由各聊天页的服务端已读接口保证
-  messageStore.markConversationRead(item.type, item.id)
+  // 进入会话即视为已读：本地清零未读并同步角标，持久化由各聊天页的服务端已读接口保证
+  markConversationRead(item.type, item.id)
   if (item.type === 'GROUP') {
     uni.navigateTo({
       url: `/pages/message/groupChat?groupId=${item.id}&groupName=${encodeURIComponent(item.nickname)}`,
@@ -116,7 +118,7 @@ const deleteFriend = (friend) => {
       try {
         await removeFriend(friend.friendId)
         uni.showToast({ title: '已删除', icon: 'none' })
-        messageStore.loadAll()
+        loadAll()
       } catch (e) {
         // 错误提示已由 request 统一处理
       }
@@ -149,7 +151,7 @@ const handleJoinGroup = () => {
       try {
         await joinGroup(inviteCode)
         uni.showToast({ title: '加入成功', icon: 'success' })
-        messageStore.loadAll()
+        loadAll()
       } catch (e) {
         // 错误提示已由 request 统一处理
       }
@@ -174,7 +176,7 @@ const handleCreateGroup = () => {
       try {
         await createGroup(groupName)
         uni.showToast({ title: '创建成功', icon: 'success' })
-        messageStore.loadAll()
+        loadAll()
       } catch (e) {
         // 错误提示已由 request 统一处理
       }
@@ -184,10 +186,10 @@ const handleCreateGroup = () => {
 
 onShow(() => {
   connect()
-  // 全局推送已由 store 在实例化时注册，onShow 只负责拉取会话列表刷新
-  messageStore.loadAll()
+  // 全局推送已由消息模块在应用启动时注册，onShow 只负责拉取会话列表刷新
+  loadAll()
   // 同步好友申请未读数（保证首次进入应用时通讯录 tab 角标正确）
-  messageStore.loadFriendRequestUnread()
+  loadFriendRequestUnread()
 })
 </script>
 <template>

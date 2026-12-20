@@ -2,9 +2,8 @@
 import { ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { listFriendRequests, handleFriendRequest, markFriendRequestsRead } from '../../api/bussiness.js'
-import { useMessageStore } from '../../stores/message.js'
+import { loadFriendRequestUnread } from '../../utils/message.js'
 
-const messageStore = useMessageStore()
 const requests = ref([])
 const loading = ref(false)
 
@@ -58,7 +57,7 @@ const loadRequests = async () => {
 const markRead = async () => {
   try {
     await markFriendRequestsRead()
-    await messageStore.loadFriendRequestUnread()
+    await loadFriendRequestUnread()
   } catch (e) {
     // 标记失败不影响列表展示，忽略
   }
@@ -70,7 +69,7 @@ const handle = async (requestId, accept) => {
     uni.showToast({ title: accept ? '已同意，你们现在是好友了' : '已拒绝该申请', icon: 'none' })
     await loadRequests()
     // 处理完毕后同步未读状态（已同意的申请不再计入未读）
-    await messageStore.loadFriendRequestUnread()
+    await loadFriendRequestUnread()
   } catch (e) {
     // 错误提示已由 request 统一处理
   }

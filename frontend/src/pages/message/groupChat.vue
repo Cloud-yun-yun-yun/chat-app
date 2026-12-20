@@ -3,9 +3,7 @@ import { ref } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { getGroupMessages, getUserBriefs, getCurrentUser, sendGroupMessage, markGroupMessagesRead, getGroupReadCount, uploadImage, uploadFileAttachment } from '../../api/bussiness.js'
 import { onMessage } from '../../utils/ws'
-import { useMessageStore } from '../../stores/message.js'
-
-const messageStore = useMessageStore()
+import { enterConversation, leaveConversation } from '../../utils/message.js'
 const chatRef = ref(null)
 
 const groupId = ref('')
@@ -273,8 +271,8 @@ onLoad(async (query) => {
   await loadCurrentUser()
   await loadHistory()
   bindRealtime()
-  // 通知全局 store：当前打开的会话，命中此会话的实时消息不累加未读
-  messageStore.enterConversation('GROUP', groupId.value)
+  // 告知全局消息模块：当前打开的会话，命中此会话的实时消息不累加未读
+  enterConversation('GROUP', groupId.value)
 })
 
 onUnload(() => {
@@ -282,7 +280,7 @@ onUnload(() => {
     unsubscribe()
     unsubscribe = null
   }
-  messageStore.leaveConversation()
+  leaveConversation()
 })
 </script>
 

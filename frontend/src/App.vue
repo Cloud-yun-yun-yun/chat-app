@@ -1,12 +1,12 @@
 <script setup>
 import { onLaunch, onShow } from '@dcloudio/uni-app'
-import { useMessageStore } from './stores/message.js'
+import { initMessageStore } from './utils/message.js'
 import { resume } from './utils/ws.js'
 
-// 应用启动即实例化全局消息 store，使其注册唯一全局 WS 回调，
+// 应用启动即注册唯一全局 WS 回调，
 // 全局推送与页面生命周期完全解耦（任意页面收消息都更新未读/角标）
 onLaunch(() => {
-  useMessageStore()
+  initMessageStore()
 })
 
 // 从后台切回前台：重建 WebSocket。
