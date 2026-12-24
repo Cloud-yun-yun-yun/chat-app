@@ -1,0 +1,23 @@
+# IDE / 编辑器
+.idea/
+.openidea/
+.workbuddy/
+.vscode/
+*.iml
+*.iws
+*.ipr
+
+# Java / Maven
+target/
+.mvn/
+*.class
+
+# Node / 前端构建（各子目录自身也有 .gitignore）
+node_modules/
+dist/
+*.log
+
+# 本地临时文件
+atester.txt
+cp.txt
+org/
