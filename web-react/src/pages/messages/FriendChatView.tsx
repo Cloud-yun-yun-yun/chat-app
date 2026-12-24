@@ -1,35 +1,42 @@
-import { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { FiMoreVertical } from 'react-icons/fi'
 import {
   getCurrentUser,
   getPrivateMessages,
   getUserBriefs,
   markPrivateMessagesRead,
+  removeFriend,
   sendPrivateMessage,
   uploadFileAttachment,
   uploadImage,
 } from '@/api'
 import ChatView from '@/components/ChatView'
+import Modal from '@/components/Modal'
 import type { PrivateMessage, SendPrivateMessagePayload } from '@/types/api'
 import type { ActiveChatTarget, ChatViewMessage, RecordedAudio } from '@/types/chat'
-import { notifyChatUpdated, readActiveChat } from '@/utils/activeChat'
+import { clearActiveChat, readActiveChat } from '@/utils/activeChat'
 import { formatTime } from '@/utils/conversation'
+import { enterConversation, leaveConversation, loadAll } from '@/utils/messageStore'
 import { showToast } from '@/utils/request'
+import { onMessage } from '@/utils/ws'
 
 export default function FriendChatView() {
   const location = useLocation()
+  const navigate = useNavigate()
   const state = location.state as ActiveChatTarget | null
   const saved = readActiveChat()
   const target = state?.type === 'USER' ? state : saved?.type === 'USER' ? saved : null
+  const targetId = target?.id
 
   const [messages, setMessages] = useState<ChatViewMessage[]>([])
   const [title, setTitle] = useState(target?.nickname || '好友')
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const meRef = useRef({ id: 0, nickname: '我', avatar: '' })
   const friendRef = useRef({ nickname: target?.nickname || '好友', avatar: target?.avatar || '' })
   const tempSeq = useRef(0)
-  const targetId = target?.id
 
-  const toViewItem = (raw: PrivateMessage): ChatViewMessage => {
+  const toViewItem = useCallback((raw: PrivateMessage): ChatViewMessage => {
     const mine = Number(raw.fromUserId) === meRef.current.id
     return {
       id: raw.id,
@@ -47,11 +54,13 @@ export default function FriendChatView() {
       time: formatTime(raw.createTime),
       status: raw.status,
     }
-  }
+  }, [])
 
+  // 拉取历史消息 + 告知全局当前打开的会话（命中此会话的实时消息不累加未读）
   useEffect(() => {
     if (!targetId) return
     let cancelled = false
+    enterConversation('USER', targetId)
     const load = async () => {
       try {
         const [me, briefMap, rawList] = await Promise.all([
@@ -74,17 +83,66 @@ export default function FriendChatView() {
           .reduce((max, r) => Math.max(max, Number(r.id) || 0), 0)
         if (lastInboundId > 0) {
           markPrivateMessagesRead(targetId, lastInboundId).catch(() => {})
-          notifyChatUpdated()
+          void loadAll()
         }
       } catch {
         // 请求错误提示已由 request 统一处理
       }
     }
-    load()
+    void load()
     return () => {
       cancelled = true
+      leaveConversation()
     }
-  }, [targetId])
+  }, [targetId, toViewItem])
+
+  // 页面内部订阅当前私聊的实时消息与已读回执（全局只负责红点与会话列表）
+  useEffect(() => {
+    if (!targetId) return
+    return onMessage((raw) => {
+      if (!raw || raw.chatType !== 'USER') return
+      if (raw.type === 'READ') {
+        const data = raw.data
+        if (!data || Number(data.toUserId) !== meRef.current.id || Number(data.fromUserId) !== targetId) return
+        const lastMsgId = Number(data.lastMsgId) || 0
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.mine && Number(m.id) <= lastMsgId ? { ...m, status: 'READED' } : m,
+          ),
+        )
+        return
+      }
+      if (raw.type !== 'CHAT' || !raw.data) return
+      const data = raw.data
+      if (data.id == null) return
+      const fromId = Number(data.fromUserId)
+      const toId = Number(data.toUserId)
+      const relevant =
+        (fromId === meRef.current.id && toId === targetId) ||
+        (fromId === targetId && toId === meRef.current.id)
+      if (!relevant || fromId === meRef.current.id) return
+      setMessages((prev) =>
+        prev.some((m) => Number(m.id) === Number(data.id)) ? prev : [...prev, toViewItem(data)],
+      )
+      markPrivateMessagesRead(targetId, Number(data.id)).catch(() => {})
+      void loadAll()
+    })
+  }, [targetId, toViewItem])
+
+  const handleDeleteFriend = async () => {
+    if (!targetId) return
+    try {
+      await removeFriend(targetId)
+      showToast('已删除好友')
+      setConfirmDelete(false)
+      leaveConversation()
+      clearActiveChat()
+      await loadAll()
+      navigate('/messages', { replace: true })
+    } catch {
+      // 错误提示已由 request 统一处理
+    }
+  }
 
   if (!target) {
     return <div className="chat-empty">请从会话列表选择会话</div>
@@ -114,7 +172,7 @@ export default function FriendChatView() {
     try {
       const saved = await sendPrivateMessage(payload)
       replaceTemp(tempId, toViewItem(saved))
-      notifyChatUpdated()
+      void loadAll()
     } catch {
       removeTemp(tempId)
       showToast('发送失败，请稍后重试')
@@ -173,14 +231,41 @@ export default function FriendChatView() {
     latestMine?.status === 'READED' ? '已读' : latestMine?.status === 'DELIVERED' ? '已送达' : ''
 
   return (
-    <ChatView
-      title={title}
-      messages={messages}
-      statusLabel={statusLabel}
-      onSend={handleSend}
-      onSendAudio={handleSendAudio}
-      onSendImage={handleSendImage}
-      onSendFile={handleSendFile}
-    />
+    <>
+      <ChatView
+        title={title}
+        messages={messages}
+        statusLabel={statusLabel}
+        headerAction={
+          <button
+            type="button"
+            className="header-icon-btn"
+            title="更多"
+            onClick={() => setConfirmDelete(true)}
+          >
+            <FiMoreVertical size={18} />
+          </button>
+        }
+        onSend={handleSend}
+        onSendAudio={handleSendAudio}
+        onSendImage={handleSendImage}
+        onSendFile={handleSendFile}
+      />
+
+      {confirmDelete && (
+        <Modal
+          title="删除好友"
+          onClose={() => setConfirmDelete(false)}
+          footer={
+            <>
+              <button type="button" className="btn-plain" onClick={() => setConfirmDelete(false)}>取消</button>
+              <button type="button" className="btn-danger" onClick={() => void handleDeleteFriend()}>确认删除</button>
+            </>
+          }
+        >
+          <p className="confirm-text">删除后你们将互相移除好友关系，确定删除「{title}」吗？</p>
+        </Modal>
+      )}
+    </>
   )
 }

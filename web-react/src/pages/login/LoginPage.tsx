@@ -80,7 +80,10 @@ export default function LoginPage() {
   return (
     <div className="login-page">
       <div className="login-card">
-        <h1 className="login-title">欢迎登录</h1>
+        <div className="login-brand">
+          <img className="login-brand-icon" src="/favicon.svg" alt="云端通讯" />
+          <span>云端通讯</span>
+        </div>
         <p className="login-subtitle">请输入手机号完成登录或注册</p>
 
         <form onSubmit={handleLogin}>

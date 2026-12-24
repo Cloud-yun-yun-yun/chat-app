@@ -6,8 +6,10 @@ import MessagesLayout from './pages/messages/MessagesLayout'
 import MessageDetail from './pages/messages/MessageDetail'
 import FriendChatView from './pages/messages/FriendChatView'
 import GroupChatView from './pages/messages/GroupChatView'
+import GroupDetailPanel from './pages/messages/GroupDetailPanel'
 import ContactsLayout from './pages/contacts/ContactsLayout'
 import ContactDetail from './pages/contacts/ContactDetail'
+import FriendRequestPanel from './pages/contacts/FriendRequestPanel'
 import SettingsPage from './pages/settings/SettingsPage'
 import { getToken } from './utils/request'
 
@@ -31,11 +33,12 @@ export default function App() {
           <Route index element={<MessageDetail />} />
           <Route path="user" element={<FriendChatView />} />
           <Route path="group" element={<GroupChatView />} />
+          <Route path="group/detail" element={<GroupDetailPanel />} />
         </Route>
 
         <Route path="contacts" element={<ContactsLayout />}>
           <Route index element={<ContactDetail />} />
-          <Route path=":contactId" element={<ContactDetail />} />
+          <Route path="requests" element={<FriendRequestPanel />} />
         </Route>
 
         <Route path="settings" element={<SettingsPage />} />

@@ -1,37 +1,74 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { getMyGroups, listFriends } from '@/api'
+import { FiPlus } from 'react-icons/fi'
+import { createGroup, joinGroup } from '@/api'
+import AddFriendModal from '@/components/AddFriendModal'
 import Avatar from '@/components/Avatar'
+import Modal from '@/components/Modal'
 import type { ConversationItem } from '@/types/api'
 import type { ActiveChatTarget } from '@/types/chat'
-import { CHAT_UPDATED_EVENT, readActiveChat, saveActiveChat } from '@/utils/activeChat'
-import { buildConversations } from '@/utils/conversation'
+import { readActiveChat, saveActiveChat } from '@/utils/activeChat'
+import { loadAll, markConversationRead, useMessageStore } from '@/utils/messageStore'
+import { showToast } from '@/utils/request'
 
-// 消息页：中间栏是会话列表，右侧栏由子路由渲染
+type ActionType = 'addFriend' | 'joinGroup' | 'createGroup' | null
+
+// 消息页：中间栏是会话列表（来自全局消息 store），右侧栏由子路由渲染
 export default function MessagesLayout() {
-  const [conversations, setConversations] = useState<ConversationItem[]>([])
+  const { conversations } = useMessageStore()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [action, setAction] = useState<ActionType>(null)
+  const [inputValue, setInputValue] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const location = useLocation()
   const locationState = location.state as ActiveChatTarget | null
   const activeTarget = locationState?.id ? locationState : readActiveChat()
 
-  const load = useCallback(async () => {
-    try {
-      const [groups, friends] = await Promise.all([getMyGroups(), listFriends()])
-      setConversations(buildConversations(groups, friends))
-    } catch {
-      // 请求错误提示已由 request 统一处理
-    }
-  }, [])
-
+  // 点击空白处关闭右上角菜单
   useEffect(() => {
-    void load()
-    window.addEventListener(CHAT_UPDATED_EVENT, load)
-    return () => window.removeEventListener(CHAT_UPDATED_EVENT, load)
-  }, [load])
+    if (!menuOpen) return
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [menuOpen])
+
+  const openAction = (type: ActionType) => {
+    setMenuOpen(false)
+    setInputValue('')
+    setAction(type)
+  }
+
+  const submitGroupAction = async () => {
+    const value = inputValue.trim()
+    if (!value) {
+      showToast(action === 'joinGroup' ? '邀请码不能为空' : '群聊名称不能为空')
+      return
+    }
+    setSubmitting(true)
+    try {
+      if (action === 'joinGroup') {
+        await joinGroup(value)
+        showToast('加入成功')
+      } else if (action === 'createGroup') {
+        await createGroup(value)
+        showToast('创建成功')
+      }
+      await loadAll()
+      setAction(null)
+    } catch {
+      // 错误提示已由 request 统一处理
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   // 地址栏只保留 /messages/user 或 /messages/group，会话 id 通过 state + sessionStorage 传递
   const openChat = (item: ConversationItem) => {
+    markConversationRead(item.type, item.id)
     const target: ActiveChatTarget = {
       type: item.type,
       id: item.id,
@@ -45,10 +82,30 @@ export default function MessagesLayout() {
   return (
     <div className="split-pane">
       <aside className="pane pane-list">
-        <div className="pane-title">消息</div>
+        <div className="pane-title pane-title-row">
+          <span>消息</span>
+          <div className="popover-wrap" ref={menuRef}>
+            <button
+              type="button"
+              className="title-action"
+              title="添加好友 / 加群 / 建群"
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <FiPlus size={18} />
+            </button>
+            {menuOpen && (
+              <div className="popover-menu">
+                <button type="button" onClick={() => openAction('addFriend')}>添加好友</button>
+                <button type="button" onClick={() => openAction('joinGroup')}>加入群聊</button>
+                <button type="button" onClick={() => openAction('createGroup')}>新建群聊</button>
+              </div>
+            )}
+          </div>
+        </div>
+
         <div className="conversation-list">
           {conversations.length === 0 ? (
-            <div className="empty-tip">暂无会话</div>
+            <div className="empty-tip">暂无会话，点右上角 + 添加好友或新建群聊</div>
           ) : (
             conversations.map(({ id, type, nickname, avatar, lastMessage, time, unread, lastMsgStatus }) => {
               const isActive = activeTarget?.type === type && Number(activeTarget?.id) === Number(id)
@@ -94,6 +151,35 @@ export default function MessagesLayout() {
       <section className="pane pane-detail">
         <Outlet />
       </section>
+
+      {action === 'addFriend' && (
+        <AddFriendModal onClose={() => setAction(null)} onSuccess={() => void loadAll()} />
+      )}
+
+      {(action === 'joinGroup' || action === 'createGroup') && (
+        <Modal
+          title={action === 'joinGroup' ? '加入群聊' : '新建群聊'}
+          onClose={() => setAction(null)}
+          footer={
+            <>
+              <button type="button" className="btn-plain" onClick={() => setAction(null)}>取消</button>
+              <button type="button" className="btn-primary" disabled={submitting} onClick={() => void submitGroupAction()}>
+                {submitting ? '处理中...' : '确定'}
+              </button>
+            </>
+          }
+        >
+          <input
+            className="form-input"
+            autoFocus
+            maxLength={action === 'joinGroup' ? 16 : 30}
+            placeholder={action === 'joinGroup' ? '请输入邀请码' : '请输入群聊名称'}
+            value={inputValue}
+            onChange={(e) => setInputValue(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void submitGroupAction()}
+          />
+        </Modal>
+      )}
     </div>
   )
 }

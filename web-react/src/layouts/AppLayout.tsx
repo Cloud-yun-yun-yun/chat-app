@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   FiLogOut,
@@ -8,22 +8,50 @@ import {
   FiSettings,
   FiUsers,
 } from 'react-icons/fi'
+import { logout } from '@/api'
 import Tooltip from '@/components/Tooltip'
-import { clearToken } from '@/utils/request'
+import { clearToken, getToken } from '@/utils/request'
+import { initMessageStore, loadAll, loadFriendRequestUnread, useMessageStore } from '@/utils/messageStore'
+import { connect, disconnect, resume } from '@/utils/ws'
 
-// 最左侧导航：图标 + 悬停提示
+// 最左侧导航：图标 + 悬停提示 + 未读红点
 const navItems = [
   { to: '/messages', label: '消息', icon: FiMessageSquare },
   { to: '/contacts', label: '联系人', icon: FiUsers },
   { to: '/settings', label: '设置', icon: FiSettings },
 ]
 
+function formatBadge(n: number): string {
+  return n > 99 ? '99+' : String(n)
+}
+
 export default function AppLayout() {
   // 缩放模式：true = 小窗尺寸（默认），false = 全屏铺满
   const [compact, setCompact] = useState(true)
   const navigate = useNavigate()
+  const { conversations, friendRequestUnread } = useMessageStore()
+  const totalUnread = conversations.reduce((sum, item) => sum + (item.unread || 0), 0)
+
+  // 全局建立唯一 WebSocket 连接 + 消息 store，并同步一次会话/好友申请未读
+  useEffect(() => {
+    initMessageStore()
+    void loadAll()
+    void loadFriendRequestUnread()
+    connect()
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') resume()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      disconnect()
+    }
+  }, [])
 
   const handleLogout = () => {
+    const token = getToken()
+    if (token) void logout(token).catch(() => {})
+    disconnect()
     clearToken()
     navigate('/login', { replace: true })
   }
@@ -33,16 +61,20 @@ export default function AppLayout() {
       <div className="app-shell">
         <nav className="nav-rail">
           <div className="nav-top">
-            {navItems.map(({ to, label, icon: Icon }) => (
-              <Tooltip key={to} label={label}>
-                <NavLink
-                  to={to}
-                  className={({ isActive }) => `nav-item${isActive ? ' is-active' : ''}`}
-                >
-                  <Icon size={18} />
-                </NavLink>
-              </Tooltip>
-            ))}
+            {navItems.map(({ to, label, icon: Icon }) => {
+              const badge = to === '/messages' ? totalUnread : to === '/contacts' ? friendRequestUnread : 0
+              return (
+                <Tooltip key={to} label={label}>
+                  <NavLink
+                    to={to}
+                    className={({ isActive }) => `nav-item${isActive ? ' is-active' : ''}`}
+                  >
+                    <Icon size={18} />
+                    {badge > 0 && <span className="nav-badge">{formatBadge(badge)}</span>}
+                  </NavLink>
+                </Tooltip>
+              )
+            })}
           </div>
 
           {/* 固定在导航最下方的两个操作：缩放/全屏、退出登录 */}

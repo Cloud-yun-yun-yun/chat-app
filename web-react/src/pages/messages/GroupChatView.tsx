@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { FiMoreHorizontal } from 'react-icons/fi'
 import {
   getCurrentUser,
   getGroupDetail,
@@ -14,24 +15,28 @@ import {
 import ChatView from '@/components/ChatView'
 import type { GroupMessage, SendGroupMessagePayload, UserBriefVO } from '@/types/api'
 import type { ActiveChatTarget, ChatViewMessage, RecordedAudio } from '@/types/chat'
-import { notifyChatUpdated, readActiveChat } from '@/utils/activeChat'
+import { readActiveChat } from '@/utils/activeChat'
 import { formatTime } from '@/utils/conversation'
+import { enterConversation, leaveConversation, loadAll } from '@/utils/messageStore'
 import { showToast } from '@/utils/request'
+import { onMessage } from '@/utils/ws'
 
 export default function GroupChatView() {
   const location = useLocation()
+  const navigate = useNavigate()
   const state = location.state as ActiveChatTarget | null
   const saved = readActiveChat()
   const target = state?.type === 'GROUP' ? state : saved?.type === 'GROUP' ? saved : null
+  const targetId = target?.id
 
   const [messages, setMessages] = useState<ChatViewMessage[]>([])
   const [title, setTitle] = useState(target?.nickname || '群聊')
   const meRef = useRef({ id: 0, nickname: '我', avatar: '' })
   const usersMapRef = useRef<Record<string, UserBriefVO>>({})
+  const lastMsgIdRef = useRef(0)
   const tempSeq = useRef(0)
-  const targetId = target?.id
 
-  const fillUsers = async (rawList: GroupMessage[]) => {
+  const fillUsers = useCallback(async (rawList: GroupMessage[]) => {
     const ids = [...new Set(rawList.map((m) => m.senderId))].filter(
       (id) => id && !usersMapRef.current[String(id)],
     )
@@ -42,9 +47,9 @@ export default function GroupChatView() {
     } catch {
       // 补全失败时保留发送者名兜底
     }
-  }
+  }, [])
 
-  const toViewItem = (raw: GroupMessage): ChatViewMessage => {
+  const toViewItem = useCallback((raw: GroupMessage): ChatViewMessage => {
     const user = usersMapRef.current[String(raw.senderId)]
     const mine = Number(raw.senderId) === meRef.current.id
     return {
@@ -63,9 +68,9 @@ export default function GroupChatView() {
       time: formatTime(raw.createTime),
       readCount: raw.readCount,
     }
-  }
+  }, [])
 
-  const loadReadCount = async (messageId: number) => {
+  const loadReadCount = useCallback(async (messageId: number) => {
     if (!targetId || !messageId) return
     try {
       const vo = await getGroupReadCount(targetId, messageId)
@@ -79,11 +84,12 @@ export default function GroupChatView() {
     } catch {
       // 错误提示已由 request 统一处理
     }
-  }
+  }, [targetId])
 
   useEffect(() => {
     if (!targetId) return
     let cancelled = false
+    enterConversation('GROUP', targetId)
     const load = async () => {
       try {
         const [me, detail, rawList] = await Promise.all([
@@ -100,19 +106,47 @@ export default function GroupChatView() {
 
         const lastId = rawList.reduce((max, r) => Math.max(max, Number(r.id) || 0), 0)
         if (lastId > 0) {
+          lastMsgIdRef.current = lastId
           markGroupMessagesRead(targetId, lastId).catch(() => {})
-          loadReadCount(lastId)
-          notifyChatUpdated()
+          void loadReadCount(lastId)
+          void loadAll()
         }
       } catch {
         // 请求错误提示已由 request 统一处理
       }
     }
-    load()
+    void load()
     return () => {
       cancelled = true
+      leaveConversation()
     }
-  }, [targetId])
+  }, [targetId, fillUsers, toViewItem, loadReadCount])
+
+  // 页面内部订阅当前群的实时消息与已读事件（全局只负责红点与会话列表）
+  useEffect(() => {
+    if (!targetId) return
+    return onMessage((raw) => {
+      if (!raw || raw.chatType !== 'GROUP') return
+      if (raw.type === 'READ') {
+        if (Number(raw.data?.groupId) === targetId) void loadReadCount(lastMsgIdRef.current)
+        return
+      }
+      if (raw.type !== 'CHAT' || !raw.data || raw.data.id == null) return
+      const data = raw.data
+      if (Number(data.groupId) !== targetId) return
+      // 自己发出的消息由乐观插入 + HTTP 响应替换，忽略 WS 推回避免重复
+      if (Number(data.senderId) === meRef.current.id) return
+      void fillUsers([data]).then(() => {
+        setMessages((prev) =>
+          prev.some((m) => Number(m.id) === Number(data.id)) ? prev : [...prev, toViewItem(data)],
+        )
+      })
+      lastMsgIdRef.current = Number(data.id)
+      markGroupMessagesRead(targetId, lastMsgIdRef.current).catch(() => {})
+      void loadReadCount(lastMsgIdRef.current)
+      void loadAll()
+    })
+  }, [targetId, fillUsers, toViewItem, loadReadCount])
 
   if (!target) {
     return <div className="chat-empty">请从会话列表选择会话</div>
@@ -125,6 +159,13 @@ export default function GroupChatView() {
       prev.filter((m) => m.id !== real.id || m.id === tempId).map((m) => (m.id === tempId ? real : m)),
     )
   const removeTemp = (tempId: string) => setMessages((prev) => prev.filter((m) => m.id !== tempId))
+
+  const advanceReadCursor = (messageId: number) => {
+    if (!(messageId > 0)) return
+    lastMsgIdRef.current = messageId
+    markGroupMessagesRead(target.id, messageId).catch(() => {})
+    void loadReadCount(messageId)
+  }
 
   const send = async (payload: SendGroupMessagePayload, optimistic: Partial<ChatViewMessage>, previewUrl?: string) => {
     const tempId = makeTempId()
@@ -142,12 +183,8 @@ export default function GroupChatView() {
       const saved = await sendGroupMessage(payload)
       await fillUsers([saved])
       replaceTemp(tempId, toViewItem(saved))
-      const lastId = Number(saved.id)
-      if (lastId > 0) {
-        markGroupMessagesRead(target.id, lastId).catch(() => {})
-        loadReadCount(lastId)
-      }
-      notifyChatUpdated()
+      advanceReadCursor(Number(saved.id))
+      void loadAll()
     } catch {
       removeTemp(tempId)
       showToast('发送失败，请稍后重试')
@@ -210,6 +247,16 @@ export default function GroupChatView() {
       messages={messages}
       showNickname
       readCountLabel={readCountLabel}
+      headerAction={
+        <button
+          type="button"
+          className="header-icon-btn"
+          title="群聊详情"
+          onClick={() => navigate('/messages/group/detail', { state: target })}
+        >
+          <FiMoreHorizontal size={18} />
+        </button>
+      }
       onSend={handleSend}
       onSendAudio={handleSendAudio}
       onSendImage={handleSendImage}

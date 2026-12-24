@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { FiFile, FiImage, FiMic, FiPlus, FiSend, FiSquare, FiVolume2 } from 'react-icons/fi'
 import MessageBubble from '@/components/MessageBubble'
 import { useAudioRecorder } from '@/hooks/useAudioRecorder'
@@ -14,6 +14,8 @@ interface ChatViewProps {
   statusLabel?: string
   /** 群聊我方最新消息的已读人数标签（如 2人已读） */
   readCountLabel?: string
+  /** 右上角操作按钮（好友：三点菜单；群聊：进入群详情） */
+  headerAction?: ReactNode
   onSend: (content: string) => void | Promise<void>
   onSendAudio: (audio: RecordedAudio) => void | Promise<void>
   onSendImage: (file: File) => void | Promise<void>
@@ -26,6 +28,7 @@ export default function ChatView({
   showNickname = false,
   statusLabel = '',
   readCountLabel = '',
+  headerAction,
   onSend,
   onSendAudio,
   onSendImage,
@@ -85,7 +88,10 @@ export default function ChatView({
 
   return (
     <div className="chat-view">
-      <div className="chat-view-header">{title}</div>
+      <div className="chat-view-header">
+        <span className="chat-view-title">{title}</span>
+        {headerAction && <div className="chat-view-action">{headerAction}</div>}
+      </div>
 
       <div className="chat-view-body" ref={bodyRef}>
         {messages.length === 0 ? (
