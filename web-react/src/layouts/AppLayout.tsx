@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   FiLogOut,
   FiMaximize2,
@@ -8,7 +8,8 @@ import {
   FiSettings,
   FiUsers,
 } from 'react-icons/fi'
-import Tooltip from '../components/Tooltip'
+import Tooltip from '@/components/Tooltip'
+import { clearToken } from '@/utils/request'
 
 // 最左侧导航：图标 + 悬停提示
 const navItems = [
@@ -20,6 +21,12 @@ const navItems = [
 export default function AppLayout() {
   // 缩放模式：true = 小窗尺寸（默认），false = 全屏铺满
   const [compact, setCompact] = useState(true)
+  const navigate = useNavigate()
+
+  const handleLogout = () => {
+    clearToken()
+    navigate('/login', { replace: true })
+  }
 
   return (
     <div className={`app-root${compact ? ' is-compact' : ''}`}>
@@ -50,7 +57,7 @@ export default function AppLayout() {
               </button>
             </Tooltip>
             <Tooltip label="退出登录">
-              <button type="button" className="nav-action">
+              <button type="button" className="nav-action" onClick={handleLogout}>
                 <FiLogOut size={18} />
               </button>
             </Tooltip>
