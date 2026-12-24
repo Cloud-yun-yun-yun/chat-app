@@ -71,7 +71,7 @@ chat-app/
 
 1. 启动上述外部依赖（数据库、Redis、RabbitMQ、MinIO）。
 2. 执行 `chat-server/src/main/resources/sql/` 下的建表脚本初始化数据库。
-3. 启动 `chat-server`（HTTP 8081，默认 `external` 模式：只生产 MQ，不做 WebSocket 推送）。
+3. 启动 `chat-server`（HTTP 8081：只提供 HTTP 接口并生产 MQ，不做任何 WebSocket 推送）。
 4. 启动 `netty-server`（WebSocket 8878：独占消费 MQ，推送给在线用户）。
 5. 启动前端：在 `chat-web` 下执行 `npm install`，再执行 `npm run dev`（默认 Vite 开发地址 `http://localhost:5173`）。
 

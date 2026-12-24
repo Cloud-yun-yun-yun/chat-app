@@ -1,15 +1,6 @@
 server:
   port: 8081
 
-websocket:
-  spring:
-    enable: false # Spring WSS 推送栈（本服务唯一 WSS 实现）默认关闭；local 自包含模式可置 true
-chat:
-  push:
-    # external（默认）：本服务只生产 MQ，consumer 全部停用，由独立 netty-service 独占消费并推送
-    # local：本机自包含模式，启用本服务的 consumer + WSS 栈（需把 websocket.spring.enable 置 true）
-    mode: external
-
 spring:
   application:
     name: chatapp
