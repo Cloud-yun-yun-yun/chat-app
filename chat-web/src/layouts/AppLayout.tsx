@@ -9,6 +9,7 @@ import {
   FiUsers,
 } from 'react-icons/fi'
 import { logout } from '@/api'
+import Modal from '@/components/Modal'
 import Tooltip from '@/components/Tooltip'
 import { clearToken, getToken } from '@/utils/request'
 import { initMessageStore, loadAll, loadFriendRequestUnread, useMessageStore } from '@/utils/messageStore'
@@ -28,6 +29,8 @@ function formatBadge(n: number): string {
 export default function AppLayout() {
   // 缩放模式：true = 小窗尺寸（默认），false = 全屏铺满
   const [compact, setCompact] = useState(true)
+  // 退出登录二次确认弹窗
+  const [confirmLogout, setConfirmLogout] = useState(false)
   const navigate = useNavigate()
   const { conversations, friendRequestUnread } = useMessageStore()
   const totalUnread = conversations.reduce((sum, item) => sum + (item.unread || 0), 0)
@@ -53,6 +56,7 @@ export default function AppLayout() {
     if (token) void logout(token).catch(() => {})
     disconnect()
     clearToken()
+    setConfirmLogout(false)
     navigate('/login', { replace: true })
   }
 
@@ -89,7 +93,7 @@ export default function AppLayout() {
               </button>
             </Tooltip>
             <Tooltip label="退出登录">
-              <button type="button" className="nav-action" onClick={handleLogout}>
+              <button type="button" className="nav-action" onClick={() => setConfirmLogout(true)}>
                 <FiLogOut size={18} />
               </button>
             </Tooltip>
@@ -101,6 +105,25 @@ export default function AppLayout() {
           <Outlet />
         </div>
       </div>
+
+      {confirmLogout && (
+        <Modal
+          title="退出登录"
+          onClose={() => setConfirmLogout(false)}
+          footer={
+            <>
+              <button type="button" className="btn-plain" onClick={() => setConfirmLogout(false)}>
+                取消
+              </button>
+              <button type="button" className="btn-danger" onClick={handleLogout}>
+                退出
+              </button>
+            </>
+          }
+        >
+          <p className="confirm-text">退出后需要重新登录才能继续聊天，确定退出登录吗？</p>
+        </Modal>
+      )}
     </div>
   )
 }

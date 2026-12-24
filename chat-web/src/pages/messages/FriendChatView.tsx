@@ -259,11 +259,11 @@ export default function FriendChatView() {
           footer={
             <>
               <button type="button" className="btn-plain" onClick={() => setConfirmDelete(false)}>取消</button>
-              <button type="button" className="btn-danger" onClick={() => void handleDeleteFriend()}>确认删除</button>
+              <button type="button" className="btn-danger" onClick={() => void handleDeleteFriend()}>删除</button>
             </>
           }
         >
-          <p className="confirm-text">删除后你们将互相移除好友关系，确定删除「{title}」吗？</p>
+          <p className="confirm-text">删除后你们将互相移除好友关系，确定删除吗？</p>
         </Modal>
       )}
     </>
