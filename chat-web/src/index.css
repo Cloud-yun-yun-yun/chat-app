@@ -1226,11 +1226,6 @@ body {
   gap: 10px;
 }
 
-.form-row {
-  display: flex;
-  gap: 8px;
-}
-
 .form-input {
   flex: 1;
   min-width: 0;
@@ -1255,36 +1250,176 @@ body {
   width: 100%;
 }
 
-/* 搜索行里的按钮与输入框等高，避免一大一小 */
-.form-row .btn-sm {
-  height: 46px;
-  padding: 0 16px;
-  font-size: 14px;
+/* ========== 添加好友弹窗（自带结构，不依赖通用 Modal） ========== */
+
+.afm-mask {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 1000;
 }
 
-.search-result-box {
+.afm-panel {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 16px 44px rgba(15, 23, 42, 0.22);
+}
+
+.afm-header {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px;
-  border-radius: 8px;
-  background: #f8f9fb;
+  padding: 15px 14px 14px 20px;
+  border-bottom: 1px solid #f0f1f5;
 }
 
-.search-result-main {
+.afm-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.afm-close {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #9ca3af;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.afm-close:hover {
+  background: #f2f3f7;
+  color: #4b5563;
+}
+
+.afm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px 20px;
+}
+
+.afm-search {
+  display: flex;
+  gap: 8px;
+}
+
+.afm-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  font-family: inherit;
+  font-size: 15px;
+  color: #1f2937;
+  outline: none;
+}
+
+.afm-input:focus {
+  border-color: #5B5BE6;
+}
+
+.afm-input::placeholder {
+  color: #b6bcc7;
+}
+
+.afm-msg-input {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 40px;
+  font-size: 14px;
+}
+
+.afm-search-btn {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.afm-send {
+  width: 100%;
+  height: 42px;
+  font-size: 14px;
+}
+
+.afm-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #eef0f4;
+  border-radius: 10px;
+  background: #fbfbfe;
+}
+
+.afm-card-info {
   flex: 1;
   min-width: 0;
 }
 
-.search-result-name {
-  font-size: 14px;
-  font-weight: 500;
+.afm-card-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2937;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.search-result-status {
-  margin-top: 4px;
+.afm-card-desc {
+  margin-top: 3px;
   font-size: 12px;
   color: #9ca3af;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.afm-tag {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eef0ff;
+  color: #5B5BE6;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.afm-tag-muted {
+  background: #f2f3f7;
+  color: #9ca3af;
+}
+
+.afm-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 10px;
+  background: #f8f9fb;
+  color: #9ca3af;
+  font-size: 13px;
 }
 
 .confirm-text {
